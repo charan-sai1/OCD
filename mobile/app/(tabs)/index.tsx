@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "expo-router";
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EmptyState, Screen } from "../../src/components/Screen";
 import { apiGet, PhotoItem, thumbnailUrl } from "../../src/api/client";
@@ -15,6 +16,7 @@ type GalleryResponse = {
 };
 
 export default function PhotosScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const { baseUrl } = useConnection();
   const [items, setItems] = useState<PhotoItem[]>([]);
@@ -55,7 +57,7 @@ export default function PhotosScreen() {
   }, [query]);
 
   const renderItem = ({ item }: { item: PhotoItem }) => (
-    <Pressable style={styles.tile}>
+    <Pressable style={styles.tile} onPress={() => router.push({ pathname: "/photo", params: { key: item.key } })}>
       <Image source={{ uri: thumbnailUrl(baseUrl, item, 420) }} style={styles.image} />
       {item.kind === "video" ? <View style={styles.play}><Text style={styles.playText}>▶</Text></View> : null}
     </Pressable>
