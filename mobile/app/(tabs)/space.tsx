@@ -24,13 +24,13 @@ export default function SpaceScreen() {
     setBusy(true); setError("");
     try {
       const [phone, gallery] = await Promise.all([
-        apiGet<{ quarantine?: string }>({ baseUrl }, "/api/phone"),
+        apiGet<{ quarantine?: string }>({ baseUrl, token: mobileToken }, "/api/phone"),
         apiGet<{ stats?: LibraryStats }>({ baseUrl }, "/api/photos?limit=1&stats=1")
       ]);
       setStats(gallery.stats ?? null);
       const target = dir || phone.quarantine || "";
       setServerDir(target);
-      if (target) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(target)));
+      if (target) setHistory(await apiGet<History>({ baseUrl, token: mobileToken }, "/api/dedupe/restore?dir=" + encodeURIComponent(target)));
       else setHistory({ entries: [], manifestPath: "" });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load space information."); }
     finally { setBusy(false); }
