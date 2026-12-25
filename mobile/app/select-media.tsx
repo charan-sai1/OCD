@@ -17,6 +17,7 @@ export default function SelectMediaScreen() {
   const { baseUrl, directDriveUri } = useConnection();
   const [assets, setAssets] = useState<PhoneAsset[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [queueAssets, setQueueAssets] = useState<PhoneAsset[]>([]);
   const [queueReady, setQueueReady] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
   const [hasMore, setHasMore] = useState(false);
@@ -26,7 +27,7 @@ export default function SelectMediaScreen() {
   const [error, setError] = useState("");
   const [uploaded, setUploaded] = useState(0);
 
-  const selectedAssets = useMemo(() => assets.filter(asset => selected[asset.id]), [assets, selected]);
+  const selectedAssets = useMemo(() => queueAssets.filter(asset => selected[asset.id]), [queueAssets, selected]);
 
   const load = useCallback(async (reset: boolean) => {
     if (busy) return;
@@ -57,8 +58,14 @@ export default function SelectMediaScreen() {
   useEffect(() => {
     AsyncStorage.getItem(QUEUE_KEY).then(raw => {
       if (raw) {
-        const ids = JSON.parse(raw) as string[];
-        setSelected(Object.fromEntries(ids.map(id => [id, true])));
+        const saved = JSON.parse(raw) as unknown[];
+        if (saved.length > 0 && typeof saved[0] === "object") {
+          const restored = saved as PhoneAsset[];
+          setQueueAssets(restored);
+          setSelected(Object.fromEntries(restored.map(asset => [asset.id, true])));
+        } else if (saved.length > 0) {
+          setSelected(Object.fromEntries((saved as string[]).map(id => [id, true])));
+        }
       }
     }).catch(() => undefined).finally(() => setQueueReady(true));
     void load(true);
@@ -66,11 +73,30 @@ export default function SelectMediaScreen() {
 
   useEffect(() => {
     if (!queueReady) return;
-    const ids = Object.keys(selected).filter(id => selected[id]);
-    void AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(ids));
-  }, [selected, queueReady]);
+    const pending = queueAssets.filter(asset => selected[asset.id]);
+    void AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(pending));
+  }, [selected, queueAssets, queueReady]);
 
-  const toggle = (id: string) => setSelected(current => ({ ...current, [id]: !current[id] }));
+  const toggle = (asset: PhoneAsset) => {
+    const active = !!selected[asset.id];
+    setSelected(current => ({ ...current, [asset.id]: !active }));
+    if (active) setQueueAssets(current => current.filter(item => item.id !== asset.id));
+    else setQueueAssets(current => current.some(item => item.id === asset.id) ? current : [...current, asset]);
+  };
+
+  const selectLoaded = () => {
+    setSelected(current => ({ ...current, ...Object.fromEntries(assets.map(asset => [asset.id, true])) }));
+    setQueueAssets(current => {
+      const byId = new Map(current.map(asset => [asset.id, asset]));
+      for (const asset of assets) byId.set(asset.id, asset);
+      return [...byId.values()];
+    });
+  };
+
+  const removeFromQueue = (id: string) => {
+    setSelected(current => ({ ...current, [id]: false }));
+    setQueueAssets(current => current.filter(asset => asset.id !== id));
+  };
 
   const upload = async () => {
     if (!baseUrl || selectedAssets.length === 0 || busy) return;
@@ -98,10 +124,9 @@ export default function SelectMediaScreen() {
         }
         complete += 1;
         setUploaded(complete);
+        removeFromQueue(asset.id);
         setProgress("Uploaded " + complete + " of " + selectedAssets.length);
       }
-      setSelected({});
-      await AsyncStorage.removeItem(QUEUE_KEY);
       setProgress("All " + complete + " selected files are safely in the computer inbox.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload stopped. Completed files remain in the inbox; retry the remaining selection.");
@@ -134,6 +159,7 @@ export default function SelectMediaScreen() {
             const existingHash = await destination.digest("SHA-256");
             if (existingHash === sourceHash) {
               duplicates += 1;
+              removeFromQueue(asset.id);
               finished = true;
               break;
             }
@@ -147,14 +173,13 @@ export default function SelectMediaScreen() {
           }
           complete += 1;
           setUploaded(complete);
+          removeFromQueue(asset.id);
           finished = true;
           break;
         }
         if (!finished) throw new Error("Could not find a free file name for " + asset.filename);
         setProgress("Copied " + (complete + duplicates) + " of " + selectedAssets.length + " · " + asset.filename);
       }
-      setSelected({});
-      await AsyncStorage.removeItem(QUEUE_KEY);
       setProgress("Verified " + complete + " copied file(s); " + duplicates + " identical file(s) were already present.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "External-drive copy stopped. Phone originals are unchanged; retrying is safe.");
@@ -170,7 +195,7 @@ export default function SelectMediaScreen() {
             <Label>Selected</Label>
             <Text style={[styles.count, { color: theme.text }]}>{selectedAssets.length}</Text>
           </View>
-          <Pressable onPress={() => setSelected(Object.fromEntries(assets.map(a => [a.id, true])))} disabled={assets.length === 0 || busy}>
+          <Pressable onPress={selectLoaded} disabled={assets.length === 0 || busy}>
             <Text style={{ color: theme.text, fontWeight: "700" }}>Select loaded</Text>
           </Pressable>
         </View>
@@ -197,7 +222,7 @@ export default function SelectMediaScreen() {
           renderItem={({ item }) => {
             const active = !!selected[item.id];
             return (
-              <Pressable onPress={() => toggle(item.id)} style={[styles.tile, { borderColor: active ? theme.text : "transparent" }]}>
+              <Pressable onPress={() => toggle(item)} style={[styles.tile, { borderColor: active ? theme.text : "transparent" }]}>
                 <Image source={{ uri: item.uri }} style={styles.image} />
                 {active ? <View style={[styles.check, { backgroundColor: theme.text }]}><Text style={{ color: theme.background, fontWeight: "700" }}>✓</Text></View> : null}
                 {item.mediaType === MediaLibrary.MediaType.video ? <View style={styles.video}><Text style={{ color: "#FFF", fontSize: 9 }}>VIDEO</Text></View> : null}
