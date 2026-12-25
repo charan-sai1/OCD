@@ -21,7 +21,7 @@ export default function PhotoViewerScreen() {
   const [item, setItem] = useState<PhotoDetail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const videoSource = baseUrl && key ? originalUrl(baseUrl, { key } as PhotoItem) : null;
+  const videoSource = baseUrl && key && item?.kind === "video" ? originalUrl(baseUrl, { key }) : null;
   const player = useVideoPlayer(videoSource, player => { player.loop = false; });
 
   useEffect(() => {
