@@ -168,10 +168,16 @@ func Import(src Source, opts Options) (Result, error) {
 		}
 	}
 
-	// Staging dir on the destination volume (same volume -> cheap rename into place).
-	stage := filepath.Join(opts.DestRoot, ".ocd-incoming")
+	// Each run gets its own staging directory. Concurrent imports must never
+	// clean up one another's temporary files.
+	runStage := ""
 	if !opts.DryRun {
-		_ = os.MkdirAll(stage, 0o755)
+		stage := filepath.Join(opts.DestRoot, ".ocd-incoming")
+		if err := os.MkdirAll(stage, 0o700); err != nil { return res, err }
+		var err error
+		runStage, err = os.MkdirTemp(stage, "run-")
+		if err != nil { return res, err }
+		defer os.RemoveAll(runStage)
 	}
 
 	i := 0
@@ -217,12 +223,30 @@ func Import(src Source, opts Options) (Result, error) {
 		}
 
 		// 1) Stream from the phone into a temp file, hashing as we go.
-		tmp := filepath.Join(stage, fmt.Sprintf("%d.tmp", time.Now().UnixNano()))
+		tempFile, err := os.CreateTemp(runStage, "media-*.tmp")
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("stage %s: %v", f.RelPath, err))
+			continue
+		}
+		tmp := tempFile.Name()
+		if err := tempFile.Close(); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("stage %s: %v", f.RelPath, err))
+			_ = os.Remove(tmp)
+			continue
+		}
 		h, err := streamToFile(src, f.RelPath, tmp)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("read %s: %v", f.RelPath, err))
 			_ = os.Remove(tmp)
 			continue
+		}
+
+		if !f.ModTime.IsZero() {
+			if err := os.Chtimes(tmp, f.ModTime, f.ModTime); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("preserve timestamp %s: %v", f.RelPath, err))
+				_ = os.Remove(tmp)
+				continue
+			}
 		}
 
 		// 2) Duplicate check: content hash, or filename+size.
@@ -248,15 +272,13 @@ func Import(src Source, opts Options) (Result, error) {
 			_ = os.Remove(tmp)
 			continue
 		}
-		if err := os.Rename(tmp, dest); err != nil {
-			// cross-device fallback
-			if err := copyFile(tmp, dest); err != nil {
-				res.Errors = append(res.Errors, fmt.Sprintf("move %s: %v", f.RelPath, err))
-				_ = os.Remove(tmp)
-				continue
-			}
+		published, publishErr := publishStaged(tmp, dest)
+		if publishErr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("move %s: %v", f.RelPath, publishErr))
 			_ = os.Remove(tmp)
+			continue
 		}
+		dest = published
 
 		// 4) Verify: re-hash what actually landed on disk.
 		got, err := hashx.File(dest)
@@ -280,9 +302,6 @@ func Import(src Source, opts Options) (Result, error) {
 		}
 	}
 
-	if !opts.DryRun {
-		_ = os.RemoveAll(stage)
-	}
 	emit(Progress{Phase: "done", Done: len(res.Imported)})
 	return res, nil
 }
@@ -308,20 +327,18 @@ func removeVerifiedSource(src Source, rel, expected string) error {
 
 func streamToFile(src Source, rel, dst string) (string, error) {
 	rc, err := src.Open(rel)
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
+	if err != nil { return "", err }
 	out, err := os.Create(dst)
-	if err != nil {
-		return "", err
-	}
-	defer out.Close()
-	// Hash exactly the bytes we write.
+	if err != nil { _ = rc.Close(); return "", err }
 	h := newHasher()
-	if _, err := io.Copy(io.MultiWriter(out, h), rc); err != nil {
-		return "", err
-	}
+	_, copyErr := io.Copy(io.MultiWriter(out, h), rc)
+	syncErr := out.Sync()
+	closeOutErr := out.Close()
+	closeSourceErr := rc.Close()
+	if copyErr != nil { return "", copyErr }
+	if syncErr != nil { return "", syncErr }
+	if closeOutErr != nil { return "", closeOutErr }
+	if closeSourceErr != nil { return "", closeSourceErr }
 	return h.sum(), nil
 }
 
@@ -350,35 +367,65 @@ func nameKey(rel string, size int64) string {
 	return fmt.Sprintf("%d:%s", size, strings.ToLower(filepath.Base(rel)))
 }
 
+func publishStaged(src, desired string) (string, error) {
+	for attempt := 0; attempt < 32; attempt++ {
+		candidate := uniquePath(desired)
+		if err := os.Link(src, candidate); err == nil {
+			_ = os.Remove(src)
+			return candidate, nil
+		} else if os.IsExist(err) {
+			continue
+		}
+		// Filesystems without hard-link support still get an exclusive,
+		// verified copy. No rename can replace an existing destination.
+		if err := copyFile(src, candidate); err == nil {
+			_ = os.Remove(src)
+			return candidate, nil
+		} else if os.IsExist(err) {
+			continue
+		} else {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("could not reserve a unique destination for %s", desired)
+}
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
+	info, err := in.Stat()
+	if err != nil { return err }
+	mode := info.Mode().Perm()
+	if mode == 0 { mode = 0o600 }
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil { return err }
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if copyErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(dst)
+		if copyErr != nil { return copyErr }
+		if syncErr != nil { return syncErr }
+		return closeErr
+	}
+	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil {
+		_ = os.Remove(dst)
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return nil
 }
 
 func uniquePath(p string) string {
-	if _, err := os.Stat(p); os.IsNotExist(err) {
-		return p
-	}
+	if _, err := os.Lstat(p); os.IsNotExist(err) { return p } else if err != nil { return p }
 	dir := filepath.Dir(p)
 	base := filepath.Base(p)
 	ext := filepath.Ext(base)
-	name := base[:len(base)-len(ext)]
+	name := strings.TrimSuffix(base, ext)
 	for i := 1; ; i++ {
-		cand := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", name, i, ext))
-		if _, err := os.Stat(cand); os.IsNotExist(err) {
-			return cand
-		}
+		candidate := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", name, i, ext))
+		_, err := os.Lstat(candidate)
+		if os.IsNotExist(err) { return candidate }
+		if err != nil { return p }
 	}
 }
