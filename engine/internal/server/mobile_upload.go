@@ -221,6 +221,7 @@ func validateInboxParent(inbox, parent string) error {
 		}
 	}
 	parentReal, err := filepath.EvalSymlinks(parentAbs)
+	if os.IsNotExist(err) { return nil } // pre-create validation; the caller checks again after MkdirAll
 	if err != nil { return err }
 	if !sameOrInside(inboxReal, parentReal) {
 		return fmt.Errorf("upload destination resolves outside the configured inbox")
