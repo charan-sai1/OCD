@@ -81,3 +81,21 @@ func TestMobileUploadRejectsTraversalAndNonMedia(t *testing.T) {
 	nonMedia := uploadRequest(t, s, "notes.txt", "notes.txt", []byte("not media"))
 	if nonMedia.Code != http.StatusUnsupportedMediaType { t.Fatalf("non-media status=%d body=%s", nonMedia.Code, nonMedia.Body.String()) }
 }
+
+
+func TestSafeMobileRelativePathRejectsCrossPlatformTraversal(t *testing.T) {
+	for _, raw := range []string{
+		"..\\outside.jpg",
+		"Camera\\..\\..\\outside.jpg",
+		"C:\\Users\\photo.jpg",
+		"\\\\server\\share\\photo.jpg",
+		"/absolute/photo.jpg",
+	} {
+		if got, err := safeMobileRelativePath(raw); err == nil {
+			t.Fatalf("accepted unsafe path %q as %q", raw, got)
+		}
+	}
+	if got, err := safeMobileRelativePath("Camera\\2026\\photo.jpg"); err != nil || filepath.ToSlash(got) != "Camera/2026/photo.jpg" {
+		t.Fatalf("valid Windows-style relative path: got=%q err=%v", got, err)
+	}
+}
