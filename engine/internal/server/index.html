@@ -2353,7 +2353,7 @@ $('#dupRestore').onclick = async () => {
     await loadQuarantineHistory();
     return;
   }
-  const count = (preview.restored || []).length;
+  const count = (preview.restoredFiles || []).length;
   if (!count){
     $('#restoreMsg').textContent = (preview.errors || []).join('\n') || 'No files are ready to restore.';
     await loadQuarantineHistory();
