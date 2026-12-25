@@ -14,7 +14,7 @@ const QUEUE_KEY = "ocd.mobile.pendingAssetIds";
 export default function SelectMediaScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { baseUrl, directDriveUri } = useConnection();
+  const { baseUrl, directDriveUri, mobileToken } = useConnection();
   const [assets, setAssets] = useState<PhoneAsset[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [queueAssets, setQueueAssets] = useState<PhoneAsset[]>([]);
@@ -112,6 +112,7 @@ export default function SelectMediaScreen() {
         const result = await file.upload(baseUrl + "/api/mobile/upload", {
           uploadType: UploadType.MULTIPART,
           fieldName: "file",
+          headers: mobileToken ? { "X-OCD-Token": mobileToken } : {},
           mimeType: asset.mediaType === MediaLibrary.MediaType.video ? "video/mp4" : "image/jpeg",
           parameters: { relativePath: asset.filename, assetId: asset.id },
           onProgress: ({ bytesSent, totalBytes }) => {
