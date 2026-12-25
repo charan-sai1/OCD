@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as MediaLibrary from "expo-media-library/legacy";
@@ -8,6 +9,7 @@ import { useConnection } from "../src/state/ConnectionProvider";
 import { useTheme } from "../src/theme";
 
 type PhoneAsset = MediaLibrary.Asset;
+const QUEUE_KEY = "ocd.mobile.pendingAssetIds";
 
 export default function SelectMediaScreen() {
   const router = useRouter();
@@ -51,7 +53,19 @@ export default function SelectMediaScreen() {
     } finally { setBusy(false); }
   }, [busy, cursor, permission]);
 
-  useEffect(() => { void load(true); }, []);
+  useEffect(() => {
+    AsyncStorage.getItem(QUEUE_KEY).then(raw => {
+      if (!raw) return;
+      const ids = JSON.parse(raw) as string[];
+      setSelected(Object.fromEntries(ids.map(id => [id, true])));
+    }).catch(() => undefined);
+    void load(true);
+  }, []);
+
+  useEffect(() => {
+    const ids = Object.keys(selected).filter(id => selected[id]);
+    void AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(ids));
+  }, [selected]);
 
   const toggle = (id: string) => setSelected(current => ({ ...current, [id]: !current[id] }));
 
@@ -84,6 +98,7 @@ export default function SelectMediaScreen() {
         setProgress("Uploaded " + complete + " of " + selectedAssets.length);
       }
       setSelected({});
+      await AsyncStorage.removeItem(QUEUE_KEY);
       setProgress("All " + complete + " selected files are safely in the computer inbox.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload stopped. Completed files remain in the inbox; retry the remaining selection.");
@@ -136,6 +151,7 @@ export default function SelectMediaScreen() {
         setProgress("Copied " + (complete + duplicates) + " of " + selectedAssets.length + " · " + asset.filename);
       }
       setSelected({});
+      await AsyncStorage.removeItem(QUEUE_KEY);
       setProgress("Verified " + complete + " copied file(s); " + duplicates + " identical file(s) were already present.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "External-drive copy stopped. Phone originals are unchanged; retrying is safe.");
