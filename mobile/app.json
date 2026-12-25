@@ -7,7 +7,24 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "OCD needs access to your photos and videos so you can back them up to storage you control.",
+          "savePhotosPermission": "OCD can save restored photos to your library."
+        }
+      ],
+      "expo-document-picker",
+      [
+        "expo-file-system",
+        {
+          "supportsOpeningDocumentsInPlace": true,
+          "enableFileSharing": true
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     },
