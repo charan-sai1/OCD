@@ -186,6 +186,9 @@ func (s *Server) dedupeQuarantine(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"error": "run a scan first"})
 		return
 	}
+	if req.QuarantineDir != "" {
+		s.phone.setQuarantine(req.QuarantineDir)
+	}
 	res, err := dedupe.Quarantine(groups, dedupe.QuarantineOptions{
 		QuarantineDir: req.QuarantineDir,
 		DryRun:        req.DryRun,
