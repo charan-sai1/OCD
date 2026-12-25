@@ -216,3 +216,25 @@ func TestQuarantineDryRunMatchesReal(t *testing.T) {
 		t.Fatalf("dry destination %q != real destination %q", dry.Moved[0].To, real.Moved[0].To)
 	}
 }
+
+
+func TestQuarantineSkipsFilesChangedSinceScan(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "src")
+	quar := filepath.Join(tmp, "q")
+	keep := filepath.Join(root, "keep.jpg")
+	dup := filepath.Join(root, "dup.jpg")
+	write(t, keep, "same original bytes")
+	write(t, dup, "same original bytes")
+	groups, err := FindDuplicates(Options{Dirs: []string{root}}, nil)
+	if err != nil { t.Fatal(err) }
+	if len(groups.Groups) != 1 { t.Fatalf("groups=%d, want 1", len(groups.Groups)) }
+
+	// Simulate an external edit between scan and quarantine.
+	write(t, dup, "changed bytes!!!")
+	res, err := Quarantine(groups.Groups, QuarantineOptions{QuarantineDir: quar})
+	if err != nil { t.Fatal(err) }
+	if len(res.Moved) != 0 { t.Fatalf("moved=%d, want 0", len(res.Moved)) }
+	if !exists(dup) { t.Fatal("changed source file was moved") }
+	if len(res.Errors) == 0 { t.Fatal("expected a stale-scan warning") }
+}
