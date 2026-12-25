@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 const STORAGE_KEY = "ocd.desktop.baseUrl";
@@ -28,7 +29,7 @@ export function ConnectionProvider({ children }: React.PropsWithChildren) {
   const [mobileToken, setMobileTokenState] = useState("");
 
   useEffect(() => {
-    Promise.all([AsyncStorage.getItem(STORAGE_KEY), AsyncStorage.getItem(QUARANTINE_KEY), AsyncStorage.getItem(DIRECT_DRIVE_KEY), AsyncStorage.getItem(TOKEN_KEY)])
+    Promise.all([AsyncStorage.getItem(STORAGE_KEY), AsyncStorage.getItem(QUARANTINE_KEY), AsyncStorage.getItem(DIRECT_DRIVE_KEY), SecureStore.getItemAsync(TOKEN_KEY)])
       .then(([url, dir, drive, token]) => { setBaseUrlState(url ?? ""); setQuarantineDirState(dir ?? ""); setDirectDriveUriState(drive ?? ""); setMobileTokenState(token ?? ""); })
       .finally(() => setReady(true));
   }, []);
@@ -42,8 +43,8 @@ export function ConnectionProvider({ children }: React.PropsWithChildren) {
     setMobileToken: async (input: string) => {
       const clean = input.trim();
       setMobileTokenState(clean);
-      if (clean) await AsyncStorage.setItem(TOKEN_KEY, clean);
-      else await AsyncStorage.removeItem(TOKEN_KEY);
+      if (clean) await SecureStore.setItemAsync(TOKEN_KEY, clean);
+      else await SecureStore.deleteItemAsync(TOKEN_KEY);
     },
     setDirectDriveUri: async (input: string) => {
       const clean = input.trim();
