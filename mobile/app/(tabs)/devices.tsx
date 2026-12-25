@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Directory } from "expo-file-system";
 import { apiGet, Library } from "../../src/api/client";
 import { EmptyState, Label, Panel, Screen } from "../../src/components/Screen";
@@ -17,6 +17,10 @@ export default function DevicesScreen() {
   const [error, setError] = useState("");
 
   const chooseDrive = async () => {
+    if (Platform.OS !== "android") {
+      setError("Direct external-folder backup is currently available on Android. On iPhone, back up to your computer over the local network.");
+      return;
+    }
     try {
       const directory = await Directory.pickDirectoryAsync();
       await setDirectDriveUri(directory.uri);
@@ -64,9 +68,9 @@ export default function DevicesScreen() {
       </Panel>
       <Panel>
         <Label>Direct external storage</Label>
-        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>Choose a USB drive or external folder connected to this phone. OCD copies and verifies files there without routing them through your computer.</Text>
+        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>{Platform.OS === "android" ? "Choose a USB drive or external folder connected to this phone. OCD copies and verifies files there without routing them through your computer." : "Direct external-folder selection is not yet available on iPhone. Use the local computer backup workflow; iOS external-drive support needs a native folder-picker integration."}</Text>
         <Text numberOfLines={2} style={{ color: theme.text, fontSize: 11 }}>{directDriveUri || "No external folder selected"}</Text>
-        <Pressable onPress={chooseDrive} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}><Text style={{ color: theme.text, fontWeight: "700" }}>{directDriveUri ? "Change external folder" : "Choose USB / external folder"}</Text></Pressable>
+        <Pressable onPress={chooseDrive} disabled={Platform.OS !== "android"} style={[styles.button, { backgroundColor: theme.surfaceAlt, opacity: Platform.OS === "android" ? 1 : 0.4 }]}><Text style={{ color: theme.text, fontWeight: "700" }}>{directDriveUri ? "Change external folder" : "Choose USB / external folder"}</Text></Pressable>
         {directDriveUri ? <Pressable onPress={() => setDirectDriveUri("")} style={{ paddingVertical: 6 }}><Text style={{ color: theme.danger, fontSize: 12 }}>Disconnect folder</Text></Pressable> : null}
       </Panel>
       <Panel>
