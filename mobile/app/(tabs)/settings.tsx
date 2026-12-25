@@ -14,6 +14,7 @@ export default function SettingsScreen() {
   useEffect(() => { setQuarantineDraft(quarantineDir); }, [quarantineDir]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [quarantineStatus, setQuarantineStatus] = useState("");
 
   const connect = async () => {
     const clean = draft.trim().replace(/\/+$/, "");
@@ -62,9 +63,10 @@ export default function SettingsScreen() {
           autoCorrect={false}
           style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
         />
-        <Pressable onPress={() => setQuarantineDir(quarantineDraft).then(() => setStatus("Quarantine location saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
+        <Pressable onPress={() => setQuarantineDir(quarantineDraft).then(() => setQuarantineStatus("Quarantine location saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
           <Text style={{ color: theme.text, fontWeight: "700" }}>Save quarantine location</Text>
         </Pressable>
+        {quarantineStatus ? <Text style={{ color: theme.success, fontSize: 12 }}>{quarantineStatus}</Text> : null}
       </Panel>
       <Panel>
         <Label>Privacy</Label>
