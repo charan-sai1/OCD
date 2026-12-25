@@ -115,7 +115,7 @@ export default function SelectMediaScreen() {
           fieldName: "file",
           headers: mobileToken ? { "X-OCD-Token": mobileToken } : {},
           mimeType: asset.mediaType === MediaLibrary.MediaType.video ? "video/mp4" : "image/jpeg",
-          parameters: { relativePath: asset.filename, assetId: asset.id },
+          parameters: { relativePath: asset.filename, assetId: asset.id, createdAt: String(asset.creationTime) },
           onProgress: ({ bytesSent, totalBytes }) => {
             const percent = totalBytes > 0 ? Math.min(100, Math.round(bytesSent / totalBytes * 100)) : 0;
             setProgress(asset.filename + " · " + percent + "%");
