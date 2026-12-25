@@ -119,25 +119,38 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := filepath.Join(inbox, rel)
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	baseTarget := filepath.Join(inbox, rel)
+	if err := os.MkdirAll(filepath.Dir(baseTarget), 0o755); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	target, alreadyThere, err := mobileUploadTarget(target, digest)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
+	var target string
+	published := false
+	for attempt := 0; attempt < 32; attempt++ {
+		var alreadyThere bool
+		target, alreadyThere, err = mobileUploadTarget(baseTarget, digest)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if alreadyThere {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"uploaded": false, "duplicate": true, "assetId": assetID,
+				"relativePath": rel, "storedPath": target, "size": size, "sha256": digest,
+			})
+			return
+		}
+		err = copyMobileUpload(tempPath, target, digest)
+		if os.IsExist(err) { continue } // another upload claimed this name; choose a new one
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		published = true
+		break
 	}
-	if alreadyThere {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"uploaded": false, "duplicate": true, "assetId": assetID,
-			"relativePath": rel, "storedPath": target, "size": size, "sha256": digest,
-		})
-		return
-	}
-	if err := copyMobileUpload(tempPath, target, digest); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+	if !published {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "could not reserve a unique destination after repeated name collisions"})
 		return
 	}
 	_ = os.Remove(tempPath)
@@ -178,6 +191,22 @@ func mobileUploadTarget(path, expectedHash string) (string, bool, error) {
 }
 
 func copyMobileUpload(src, dst, expectedHash string) error {
+	// The staging file and inbox share a volume. Prefer an exclusive hard link
+	// to avoid a second full write for large videos; unsupported filesystems use
+	// the verified copy fallback below.
+	if err := os.Link(src, dst); err == nil {
+		got, hashErr := hashx.File(dst)
+		if hashErr != nil || got != expectedHash {
+			_ = os.Remove(dst)
+			if hashErr != nil { return hashErr }
+			return fmt.Errorf("uploaded file failed SHA-256 verification")
+		}
+		if err := os.Remove(src); err != nil {
+			_ = os.Remove(dst)
+			return err
+		}
+		return nil
+	}
 	in, err := os.Open(src)
 	if err != nil { return err }
 	defer in.Close()
