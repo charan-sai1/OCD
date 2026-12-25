@@ -117,3 +117,21 @@ func TestMobileUploadRejectsSymlinkEscapeFromInbox(t *testing.T) {
 		t.Fatal("upload escaped the configured inbox through a symlink")
 	}
 }
+
+
+func TestMobileUploadRejectsSymlinkedStagingDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	inbox := filepath.Join(tmp, "inbox")
+	outside := filepath.Join(tmp, "outside")
+	if err := os.MkdirAll(inbox, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(outside, 0755); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(inbox, ".ocd-mobile-incoming")); err != nil {
+		t.Skipf("symlinks are unavailable on this runner: %v", err)
+	}
+	s := newUploadTestServer(inbox)
+	rec := uploadRequest(t, s, "photo.jpg", "photo.jpg", []byte("must not leave inbox"))
+	if rec.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String()) }
+	entries, err := os.ReadDir(outside)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 0 { t.Fatal("upload wrote into the symlink target") }
+}
