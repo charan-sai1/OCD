@@ -130,7 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/update/check", s.updateCheck)
 	mux.HandleFunc("/api/update/apply", s.updateApply)
 	mux.HandleFunc("/", s.static)
-	return s.protectWrites(mux)
+	return s.protectRemoteAPI(mux)
 }
 
 // ---- SSE broadcaster ----
