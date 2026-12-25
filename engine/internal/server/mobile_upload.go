@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"ocd/internal/hashx"
 )
@@ -45,7 +47,7 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var relativePath, assetID, filename, tempPath string
+	var relativePath, assetID, createdAt, filename, tempPath string
 	var size int64
 	var digest string
 	fileCount := 0
@@ -70,6 +72,11 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 			_ = part.Close()
 			if readErr != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": readErr.Error()}); return }
 			assetID = strings.TrimSpace(string(b))
+		case "createdAt":
+			b, readErr := io.ReadAll(io.LimitReader(part, 64))
+			_ = part.Close()
+			if readErr != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": readErr.Error()}); return }
+			createdAt = strings.TrimSpace(string(b))
 		case "file":
 			fileCount++
 			if fileCount > 1 {
@@ -107,6 +114,14 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 	if fileCount != 1 || tempPath == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "file field is required"})
 		return
+	}
+	if createdAt != "" {
+		if millis, parseErr := strconv.ParseInt(createdAt, 10, 64); parseErr == nil && millis > 0 {
+			created := time.UnixMilli(millis)
+			if created.Before(time.Now().Add(24*time.Hour)) {
+				_ = os.Chtimes(tempPath, created, created)
+			}
+		}
 	}
 	if relativePath == "" { relativePath = filename }
 	rel, err := safeMobileRelativePath(relativePath)
