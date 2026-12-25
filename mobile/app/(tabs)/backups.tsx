@@ -24,7 +24,7 @@ export default function BackupsScreen() {
   const refresh = useCallback(async () => {
     if (!baseUrl) return;
     setBusy(true); setError("");
-    try { setState(await apiGet<PhoneState>({ baseUrl }, "/api/phone")); }
+    try { setState(await apiGet<PhoneState>({ baseUrl, token: mobileToken }, "/api/phone")); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load backup status."); }
     finally { setBusy(false); }
   }, [baseUrl]);
