@@ -114,16 +114,19 @@ func loadOrBuild(path string, build func(*Index) error) (*Index, error) {
 func (i *Index) BuildNameKeys(roots []string, progress func(done int, msg string)) error {
 	n := 0
 	for _, root := range roots {
-		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == ".ocd-incoming" {
+					return filepath.SkipDir
+				}
 				return nil
 			}
-			if strings.Contains(p, ".ocd-incoming") {
-				return nil
-			}
-			info, ierr := d.Info()
-			if ierr != nil {
-				return nil
+			info, err := d.Info()
+			if err != nil {
+				return err
 			}
 			i.Add(nameKey(p, info.Size()), p)
 			n++
@@ -132,6 +135,9 @@ func (i *Index) BuildNameKeys(roots []string, progress func(done int, msg string
 			}
 			return nil
 		})
+		if err != nil {
+			return fmt.Errorf("index filename+size under %s: %w", root, err)
+		}
 	}
 	return nil
 }
@@ -154,13 +160,19 @@ func (i *Index) Save() error {
 func (i *Index) Build(roots []string, progress func(done int, msg string)) error {
 	n := 0
 	for _, root := range roots {
-		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == ".ocd-incoming" {
+					return filepath.SkipDir
+				}
 				return nil
 			}
-			h, herr := hashx.File(p)
-			if herr != nil {
-				return nil
+			h, err := hashx.File(p)
+			if err != nil {
+				return fmt.Errorf("hash %s: %w", p, err)
 			}
 			i.Add(h, p)
 			n++
@@ -169,6 +181,9 @@ func (i *Index) Build(roots []string, progress func(done int, msg string)) error
 			}
 			return nil
 		})
+		if err != nil {
+			return fmt.Errorf("build content index under %s: %w", root, err)
+		}
 	}
 	return nil
 }
