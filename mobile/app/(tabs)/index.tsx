@@ -64,7 +64,7 @@ export default function PhotosScreen() {
   );
 
   return (
-    <Screen title="Photos" subtitle="Your libraries, together. Stored and indexed on your own devices.">
+    <Screen title="Photos" subtitle="Your libraries, together. Stored and indexed on your own devices." scroll={false}>
       <TextInput
         value={query}
         onChangeText={setQuery}
@@ -89,7 +89,7 @@ export default function PhotosScreen() {
           keyExtractor={item => item.key}
           renderItem={renderItem}
           numColumns={3}
-          scrollEnabled={false}
+          style={{ flex: 1 }}
           columnWrapperStyle={styles.row}
           contentContainerStyle={styles.grid}
           onEndReached={() => { if (hasMore && !busy) void load(false); }}
