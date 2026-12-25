@@ -123,6 +123,10 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if err := os.Chmod(tempPath, 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	if relativePath == "" { relativePath = filename }
 	rel, err := safeMobileRelativePath(relativePath)
 	if err != nil {
