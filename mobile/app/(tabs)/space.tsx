@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text } from "react-native";
 import { apiGet, apiPost, formatBytes } from "../../src/api/client";
 import { EmptyState, Label, Panel, Screen } from "../../src/components/Screen";
 import { useConnection } from "../../src/state/ConnectionProvider";
@@ -12,6 +12,7 @@ export default function SpaceScreen() {
   const theme = useTheme();
   const { baseUrl, quarantineDir: dir } = useConnection();
   const [history, setHistory] = useState<History | null>(null);
+  const [serverDir, setServerDir] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -20,7 +21,10 @@ export default function SpaceScreen() {
     if (!baseUrl) return;
     setBusy(true); setError("");
     try {
-      if (dir) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(dir)));
+      const phone = await apiGet<{ quarantine?: string }>({ baseUrl }, "/api/phone");
+      const target = dir || phone.quarantine || "";
+      setServerDir(target);
+      if (target) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(target)));
       else setHistory({ entries: [], manifestPath: "" });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load space information."); }
     finally { setBusy(false); }
@@ -28,20 +32,34 @@ export default function SpaceScreen() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const restore = async () => {
-    if (!dir) return;
+  const executeRestore = async () => {
+    if (!serverDir) return;
     setBusy(true); setMessage(""); setError("");
     try {
-      const preview = await apiPost<{ restoredFiles: Entry[]; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: dir, dryRun: true });
-      if (!preview.restoredFiles?.length) {
-        setMessage(preview.errors?.join("\n") || "There are no files ready to restore.");
-        return;
-      }
-      const result = await apiPost<{ restored: number; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: dir, dryRun: false });
+      const result = await apiPost<{ restored: number; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: false });
       setMessage(`Restored ${result.restored} file(s).`);
       if (result.errors?.length) setError(result.errors.join("\n"));
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Restore failed."); }
+    finally { setBusy(false); }
+  };
+
+  const restore = async () => {
+    if (!serverDir) return;
+    setBusy(true); setMessage(""); setError("");
+    try {
+      const preview = await apiPost<{ restoredFiles: Entry[]; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: true });
+      const count = preview.restoredFiles?.length ?? 0;
+      if (!count) {
+        setMessage(preview.errors?.join("\n") || "There are no files ready to restore.");
+        return;
+      }
+      Alert.alert(
+        `Restore ${count} file(s)?`,
+        "Files will be returned to their original folders. OCD verifies their contents and will not overwrite a different file.",
+        [{ text: "Cancel", style: "cancel" }, { text: "Restore", style: "destructive", onPress: () => { void executeRestore(); } }]
+      );
+    } catch (e) { setError(e instanceof Error ? e.message : "Restore preview failed."); }
     finally { setBusy(false); }
   };
 
@@ -55,7 +73,7 @@ export default function SpaceScreen() {
         <Label>Quarantine</Label>
         <Text style={[styles.big, { color: theme.text }]}>{active.length.toLocaleString()} recoverable files</Text>
         <Text style={{ color: theme.muted, fontSize: 13 }}>{formatBytes(total)} currently stored in quarantine.</Text>
-        <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={2}>{dir || "Set the quarantine folder in Settings"}</Text>
+        <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={2}>{serverDir || "Set the quarantine folder in Settings"}</Text>
         <Pressable disabled={busy || active.length === 0} onPress={restore} style={[styles.button, { backgroundColor: theme.text, opacity: active.length ? 1 : 0.4 }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Restore quarantined files</Text></Pressable>
       </Panel>
       <Panel>
