@@ -10,7 +10,7 @@ export function Screen({ title, subtitle, children, scroll = true }: React.Props
 }>) {
   const theme = useTheme();
   const body = (
-    <View style={styles.content}>
+    <View style={[styles.content, !scroll && styles.fill]}>
       <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
       {subtitle ? <Text style={[styles.subtitle, { color: theme.muted }]}>{subtitle}</Text> : null}
       {children}
@@ -47,6 +47,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { paddingBottom: 28 },
   content: { paddingHorizontal: 20, paddingTop: 16, gap: 14 },
+  fill: { flex: 1 },
   title: { fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.8 },
   subtitle: { fontSize: 13, lineHeight: 19 },
   panel: { borderWidth: 1, borderRadius: 20, padding: 16, gap: 12 },
