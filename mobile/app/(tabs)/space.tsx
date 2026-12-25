@@ -7,11 +7,13 @@ import { useTheme } from "../../src/theme";
 
 type Entry = { from: string; to: string; size: number; status: string; sha256: string };
 type History = { entries: Entry[]; manifestPath: string };
+type LibraryStats = { total: number; images: number; videos: number; bytes: number };
 
 export default function SpaceScreen() {
   const theme = useTheme();
   const { baseUrl, quarantineDir: dir } = useConnection();
   const [history, setHistory] = useState<History | null>(null);
+  const [stats, setStats] = useState<LibraryStats | null>(null);
   const [serverDir, setServerDir] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -21,7 +23,11 @@ export default function SpaceScreen() {
     if (!baseUrl) return;
     setBusy(true); setError("");
     try {
-      const phone = await apiGet<{ quarantine?: string }>({ baseUrl }, "/api/phone");
+      const [phone, gallery] = await Promise.all([
+        apiGet<{ quarantine?: string }>({ baseUrl }, "/api/phone"),
+        apiGet<{ stats?: LibraryStats }>({ baseUrl }, "/api/photos?limit=1&stats=1")
+      ]);
+      setStats(gallery.stats ?? null);
       const target = dir || phone.quarantine || "";
       setServerDir(target);
       if (target) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(target)));
@@ -77,8 +83,12 @@ export default function SpaceScreen() {
         <Pressable disabled={busy || active.length === 0} onPress={restore} style={[styles.button, { backgroundColor: theme.text, opacity: active.length ? 1 : 0.4 }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Restore quarantined files</Text></Pressable>
       </Panel>
       <Panel>
-        <Label>Library analysis</Label>
-        <Text style={{ color: theme.muted, fontSize: 13, lineHeight: 19 }}>Storage breakdown, visual duplicate matching and cleanup recommendations will be surfaced here after the engine's storage-analysis API is complete.</Text>
+        <Label>Library footprint</Label>
+        {stats ? <>
+          <Text style={[styles.big, { color: theme.text }]}>{stats.total.toLocaleString()} items</Text>
+          <Text style={{ color: theme.muted, fontSize: 13 }}>{stats.images.toLocaleString()} photos · {stats.videos.toLocaleString()} videos</Text>
+          <Text style={{ color: theme.text, fontSize: 18, fontWeight: "700" }}>{formatBytes(stats.bytes)}</Text>
+        </> : <Text style={{ color: theme.muted, fontSize: 13 }}>Connect a library and build its index to see storage usage.</Text>}
       </Panel>
       {busy ? <ActivityIndicator color={theme.text} /> : null}
       {message ? <Text style={{ color: theme.success }}>{message}</Text> : null}
