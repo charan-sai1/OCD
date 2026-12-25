@@ -590,7 +590,9 @@ func copyFile(src, dst string) error {
 }
 
 func uniquePath(p string) string {
-	if _, err := os.Stat(p); os.IsNotExist(err) {
+	if _, err := os.Lstat(p); os.IsNotExist(err) {
+		return p
+	} else if err != nil {
 		return p
 	}
 	dir := filepath.Dir(p)
@@ -598,10 +600,10 @@ func uniquePath(p string) string {
 	ext := filepath.Ext(base)
 	name := strings.TrimSuffix(base, ext)
 	for i := 1; ; i++ {
-		cand := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", name, i, ext))
-		if _, err := os.Stat(cand); os.IsNotExist(err) {
-			return cand
-		}
+		candidate := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", name, i, ext))
+		_, err := os.Lstat(candidate)
+		if os.IsNotExist(err) { return candidate }
+		if err != nil { return p }
 	}
 }
 
