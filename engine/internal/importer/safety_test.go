@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"sync"
 )
 
 type memorySource struct {
@@ -82,4 +83,57 @@ func TestBuildIndexesRejectMissingRoots(t *testing.T) {
 	if err := names.BuildNameKeys([]string{missing}, nil); err == nil {
 		t.Fatal("name index build must report an unavailable root")
 	}
+}
+
+
+func TestConcurrentImportsUseIsolatedStagingAndUniqueDestinations(t *testing.T) {
+	dest := t.TempDir()
+	when := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	sources := []*memorySource{
+		{files: map[string][]byte{"IMG_0001.jpg": []byte("first concurrent import")}},
+		{files: map[string][]byte{"IMG_0001.jpg": []byte("second concurrent import")}},
+	}
+	results := make([]Result, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range sources {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			results[i], errs[i] = Import(sources[i], Options{
+				DestRoot: dest, Layout: "YYYY/MM", DupAction: "copy",
+			})
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil { t.Fatalf("import %d: %v", i, err) }
+		if len(results[i].Imported) != 1 { t.Fatalf("import %d result: %+v", i, results[i]) }
+	}
+	_ = when
+	firstPath := results[0].Imported[0].To
+	secondPath := results[1].Imported[0].To
+	if firstPath == secondPath { t.Fatal("concurrent imports selected the same destination") }
+	first, err := os.ReadFile(firstPath)
+	if err != nil { t.Fatal(err) }
+	second, err := os.ReadFile(secondPath)
+	if err != nil { t.Fatal(err) }
+	if string(first) == string(second) { t.Fatal("different source contents were overwritten") }
+}
+
+func TestPublishStagedDoesNotOverwriteExistingDestination(t *testing.T) {
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "staged.tmp")
+	dest := filepath.Join(dir, "photo.jpg")
+	if err := os.WriteFile(staged, []byte("new content"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(dest, []byte("existing content"), 0600); err != nil { t.Fatal(err) }
+	published, err := publishStaged(staged, dest)
+	if err != nil { t.Fatal(err) }
+	if published == dest { t.Fatal("publish reused an occupied destination") }
+	existing, err := os.ReadFile(dest)
+	if err != nil { t.Fatal(err) }
+	if string(existing) != "existing content" { t.Fatal("existing file was overwritten") }
+	newContent, err := os.ReadFile(published)
+	if err != nil { t.Fatal(err) }
+	if string(newContent) != "new content" { t.Fatal("published file content is incorrect") }
 }
