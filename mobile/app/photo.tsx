@@ -22,7 +22,12 @@ export default function PhotoViewerScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const videoSource = baseUrl && key && item?.kind === "video" ? { uri: originalUrl(baseUrl, { key }), headers: mobileToken ? { "X-OCD-Token": mobileToken } : {} } : null;
-  const player = useVideoPlayer(videoSource, player => { player.loop = false; });
+  const player = useVideoPlayer(null, player => { player.loop = false; });
+
+  useEffect(() => {
+    if (!videoSource) return;
+    player.replaceAsync(videoSource).catch(e => setError(e instanceof Error ? e.message : "Could not load this video."));
+  }, [videoSource, player]);
 
   useEffect(() => {
     if (!baseUrl || !key) return;
