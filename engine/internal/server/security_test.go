@@ -68,3 +68,29 @@ func TestMobileTokenIsPersistedAcrossRestarts(t *testing.T) {
 	if first != second { t.Fatal("mobile token changed across restarts") }
 	if _, err := os.Stat(filepath.Join(dir, "mobile.token")); err != nil { t.Fatal(err) }
 }
+
+
+func TestRotatingTokenRevokesPreviousDeviceToken(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{cfg: Config{DataDir: dir}, mobileToken: "old-token"}
+	next, err := s.rotateMobileToken()
+	if err != nil { t.Fatal(err) }
+	if next == "" || next == "old-token" || len(next) != 64 { t.Fatalf("invalid rotated token %q", next) }
+
+	handler := s.protectRemoteAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	oldRequest := httptest.NewRequest(http.MethodGet, "/api/photos", nil)
+	oldRequest.RemoteAddr = "192.168.1.40:4567"
+	oldRequest.Header.Set("X-OCD-Token", "old-token")
+	oldResponse := httptest.NewRecorder()
+	handler.ServeHTTP(oldResponse, oldRequest)
+	if oldResponse.Code != http.StatusUnauthorized { t.Fatalf("old token status=%d", oldResponse.Code) }
+
+	newRequest := httptest.NewRequest(http.MethodGet, "/api/photos", nil)
+	newRequest.RemoteAddr = "192.168.1.40:4567"
+	newRequest.Header.Set("X-OCD-Token", next)
+	newResponse := httptest.NewRecorder()
+	handler.ServeHTTP(newResponse, newRequest)
+	if newResponse.Code != http.StatusNoContent { t.Fatalf("new token status=%d", newResponse.Code) }
+}
