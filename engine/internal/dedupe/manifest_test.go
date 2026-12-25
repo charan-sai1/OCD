@@ -85,7 +85,7 @@ func TestRestoreRecoversPendingJournalEntry(t *testing.T) {
 	hash := fileHash(t, staged)
 	now := time.Now().UTC()
 	index, err := addManifestEntry(manifestPath(quarantine), ManifestEntry{
-		From: original, To: staged, SHA256: hash, Size: int64(len("recover me")),
+		Root: filepath.Join(tmp, "library"), From: original, To: staged, SHA256: hash, Size: int64(len("recover me")),
 		Status: "pending", CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil || index != 0 { t.Fatalf("add journal: index=%d err=%v", index, err) }
@@ -94,4 +94,24 @@ func TestRestoreRecoversPendingJournalEntry(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(res.Restored) != 1 { t.Fatalf("restored=%d errors=%v", len(res.Restored), res.Errors) }
 	if !exists(original) || exists(staged) { t.Fatal("pending operation was not recovered") }
+}
+
+
+func TestRestoreRejectsManifestPathsOutsideRecordedRoots(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "library")
+	quarantine := filepath.Join(tmp, "quarantine")
+	outside := filepath.Join(tmp, "outside", "unexpected.jpg")
+	staged := filepath.Join(quarantine, "copy.jpg")
+	write(t, staged, "must not escape")
+	index, err := addManifestEntry(manifestPath(quarantine), ManifestEntry{
+		Root: root, From: outside, To: staged, SHA256: fileHash(t, staged),
+		Size: int64(len("must not escape")), Status: "quarantined",
+	})
+	if err != nil || index != 0 { t.Fatalf("add manifest: index=%d err=%v", index, err) }
+	res, err := Restore(quarantine, false)
+	if err != nil { t.Fatal(err) }
+	if len(res.Restored) != 0 || len(res.Errors) == 0 { t.Fatalf("expected invalid path rejection, got %+v", res) }
+	if exists(outside) { t.Fatal("restore wrote outside the recorded library root") }
+	if !exists(staged) { t.Fatal("quarantine copy was lost") }
 }
