@@ -22,7 +22,7 @@ export type Library = {
   bytes: number;
 };
 
-export type ApiContext = { baseUrl: string };
+export type ApiContext = { baseUrl: string; token?: string };
 
 export async function apiGet<T>(ctx: ApiContext, path: string): Promise<T> {
   if (!ctx.baseUrl) throw new Error("Connect to your computer in Settings first.");
@@ -35,7 +35,10 @@ export async function apiPost<T>(ctx: ApiContext, path: string, body: unknown): 
   if (!ctx.baseUrl) throw new Error("Connect to your computer in Settings first.");
   const response = await fetch(ctx.baseUrl + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(ctx.token ? { "X-OCD-Token": ctx.token } : {})
+    },
     body: JSON.stringify(body)
   });
   const payload = await response.json();
