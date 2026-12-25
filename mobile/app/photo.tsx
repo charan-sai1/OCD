@@ -15,7 +15,7 @@ type PhotoDetail = PhotoItem & {
 export default function PhotoViewerScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { baseUrl } = useConnection();
+  const { baseUrl, mobileToken } = useConnection();
   const params = useLocalSearchParams<{ key: string }>();
   const key = Array.isArray(params.key) ? params.key[0] : params.key;
   const [item, setItem] = useState<PhotoDetail | null>(null);
@@ -38,7 +38,7 @@ export default function PhotoViewerScreen() {
     setBusy(true); setError("");
     try {
       const fav = !item.fav;
-      await apiPost({ baseUrl }, "/api/fav", { key: item.key, on: fav });
+      await apiPost({ baseUrl, token: mobileToken }, "/api/fav", { key: item.key, on: fav });
       setItem({ ...item, fav });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update favorite."); }
     finally { setBusy(false); }
