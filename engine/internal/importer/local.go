@@ -17,16 +17,19 @@ func (s *LocalSource) Name() string { return "folder:" + s.Root }
 func (s *LocalSource) List() ([]RemoteFile, error) {
 	var out []RemoteFile
 	err := filepath.WalkDir(s.Root, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
 			return nil
 		}
 		info, ierr := d.Info()
 		if ierr != nil {
-			return nil
+			return ierr
 		}
 		rel, rerr := filepath.Rel(s.Root, p)
 		if rerr != nil {
-			return nil
+			return rerr
 		}
 		out = append(out, RemoteFile{RelPath: rel, Size: info.Size(), ModTime: info.ModTime()})
 		return nil
