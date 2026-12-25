@@ -225,7 +225,11 @@ func copyMobileUpload(src, dst, expectedHash string) error {
 	in, err := os.Open(src)
 	if err != nil { return err }
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	info, err := in.Stat()
+	if err != nil { return err }
+	mode := info.Mode().Perm()
+	if mode == 0 { mode = 0o600 }
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil { return err }
 	_, copyErr := io.Copy(out, in)
 	syncErr := out.Sync()
@@ -236,6 +240,8 @@ func copyMobileUpload(src, dst, expectedHash string) error {
 		if syncErr != nil { return syncErr }
 		return closeErr
 	}
+	if err := os.Chmod(dst, mode); err != nil { _ = os.Remove(dst); return err }
+	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil { _ = os.Remove(dst); return err }
 	got, err := hashx.File(dst)
 	if err != nil || got != expectedHash {
 		_ = os.Remove(dst)
