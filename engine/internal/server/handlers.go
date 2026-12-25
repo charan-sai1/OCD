@@ -121,15 +121,22 @@ func (s *Server) dedupeScan(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Dirs    []string `json:"dirs"`
 		MinSize int64    `json:"minSize"`
+		QuarantineDir string `json:"quarantineDir"`
 	}
 	_ = decode(r, &req)
 	if len(req.Dirs) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "no dirs"})
 		return
 	}
+	if req.QuarantineDir == "" && s.phone != nil {
+		req.QuarantineDir = s.phone.get().Quarantine
+	}
+	var excludePaths []string
+	if req.QuarantineDir != "" { excludePaths = append(excludePaths, req.QuarantineDir) }
 	res, err := dedupe.FindDuplicates(dedupe.Options{
-		Dirs:    req.Dirs,
-		MinSize: req.MinSize,
+		Dirs:         req.Dirs,
+		MinSize:      req.MinSize,
+		ExcludePaths: excludePaths,
 		Progress: func(p dedupe.Progress) {
 			s.emitJSON(p.Phase, p.Done, p.Total, p.Message)
 		},
