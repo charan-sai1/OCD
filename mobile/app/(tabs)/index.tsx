@@ -48,9 +48,9 @@ export default function PhotosScreen() {
     } finally {
       setBusy(false);
     }
-  }, [baseUrl, busy, cursor, kind, query]);
+  }, [baseUrl, busy, cursor, kind, query, mobileToken]);
 
-  useEffect(() => { setItems([]); setCursor(undefined); void load(true); }, [baseUrl, kind]);
+  useEffect(() => { setItems([]); setCursor(undefined); void load(true); }, [baseUrl, kind, mobileToken]);
   useEffect(() => {
     const timer = setTimeout(() => { setItems([]); setCursor(undefined); void load(true); }, 250);
     return () => clearTimeout(timer);
