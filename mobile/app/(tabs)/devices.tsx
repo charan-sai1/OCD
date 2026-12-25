@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Directory } from "expo-file-system";
 import { apiGet, Library } from "../../src/api/client";
 import { EmptyState, Label, Panel, Screen } from "../../src/components/Screen";
 import { useConnection } from "../../src/state/ConnectionProvider";
@@ -9,11 +10,21 @@ type DevicesResponse = { android?: string[]; ios?: string[]; android_error?: str
 
 export default function DevicesScreen() {
   const theme = useTheme();
-  const { baseUrl } = useConnection();
+  const { baseUrl, directDriveUri, setDirectDriveUri } = useConnection();
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [devices, setDevices] = useState<DevicesResponse>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const chooseDrive = async () => {
+    try {
+      const directory = await Directory.pickDirectoryAsync();
+      await setDirectDriveUri(directory.uri);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not access that folder.");
+    }
+  };
 
   const refresh = useCallback(async () => {
     if (!baseUrl) return;
@@ -50,6 +61,13 @@ export default function DevicesScreen() {
             <Text style={{ color: theme.muted }}>›</Text>
           </View>
         ))}
+      </Panel>
+      <Panel>
+        <Label>Direct external storage</Label>
+        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>Choose a USB drive or external folder connected to this phone. OCD copies and verifies files there without routing them through your computer.</Text>
+        <Text numberOfLines={2} style={{ color: theme.text, fontSize: 11 }}>{directDriveUri || "No external folder selected"}</Text>
+        <Pressable onPress={chooseDrive} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}><Text style={{ color: theme.text, fontWeight: "700" }}>{directDriveUri ? "Change external folder" : "Choose USB / external folder"}</Text></Pressable>
+        {directDriveUri ? <Pressable onPress={() => setDirectDriveUri("")} style={{ paddingVertical: 6 }}><Text style={{ color: theme.danger, fontSize: 12 }}>Disconnect folder</Text></Pressable> : null}
       </Panel>
       <Panel>
         <Label>USB devices detected by computer</Label>
