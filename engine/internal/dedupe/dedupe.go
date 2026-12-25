@@ -350,7 +350,7 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 			}
 			now := time.Now().UTC()
 			entryIndex, journalErr := addManifestEntry(manifest, ManifestEntry{
-				From: f.Path, To: dest, SHA256: g.Hash, Size: info.Size(),
+				Root: f.Root, From: f.Path, To: dest, SHA256: g.Hash, Size: info.Size(),
 				Mode: uint32(info.Mode().Perm()), ModTime: info.ModTime(),
 				Status: "pending", CreatedAt: now, UpdatedAt: now,
 			})
