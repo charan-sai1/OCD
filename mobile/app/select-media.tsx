@@ -97,7 +97,7 @@ export default function SelectMediaScreen() {
     let duplicates = 0;
     try {
       const root = new Directory(directDriveUri);
-      const backupDir = root.createDirectory("OCD Manager");
+      const backupDir = new Directory(root, "OCD Manager");
       backupDir.create({ idempotent: true, intermediates: true });
       for (const asset of selectedAssets) {
         setProgress("Verifying " + asset.filename);
