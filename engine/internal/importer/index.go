@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,12 @@ func LoadIndex(path string) (*Index, error) {
 	idx := &Index{path: path, hashes: map[string]string{}}
 	b, err := os.ReadFile(path)
 	if err == nil {
-		_ = json.Unmarshal(b, &idx.hashes)
+		if err := json.Unmarshal(b, &idx.hashes); err != nil {
+			return nil, fmt.Errorf("decode index %s: %w", path, err)
+		}
+		if idx.hashes == nil {
+			idx.hashes = map[string]string{}
+		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -37,6 +43,27 @@ func (i *Index) Has(h string) bool {
 	defer i.mu.RUnlock()
 	_, ok := i.hashes[h]
 	return ok
+}
+
+// HasVerified treats the persistent index as a cache, not proof. It confirms
+// that the recorded destination still exists and still matches the indexed
+// identity before the importer skips a source file.
+func (i *Index) HasVerified(key, mode string) bool {
+	i.mu.RLock()
+	path, ok := i.hashes[key]
+	i.mu.RUnlock()
+	if !ok || path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if mode == "name" {
+		return nameKey(path, info.Size()) == key
+	}
+	got, err := hashx.File(path)
+	return err == nil && got == key
 }
 
 // Add records a hash -> path mapping.
