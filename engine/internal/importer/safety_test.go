@@ -70,3 +70,16 @@ func TestLoadIndexRejectsCorruptJSON(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not-json"), 0644); err != nil { t.Fatal(err) }
 	if _, err := LoadIndex(path); err == nil { t.Fatal("expected corrupt index error") }
 }
+
+
+func TestBuildIndexesRejectMissingRoots(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "not-mounted")
+	content := &Index{path: filepath.Join(t.TempDir(), "content.json"), hashes: map[string]string{}}
+	if err := content.Build([]string{missing}, nil); err == nil {
+		t.Fatal("content index build must report an unavailable root")
+	}
+	names := &Index{path: filepath.Join(t.TempDir(), "names.json"), hashes: map[string]string{}}
+	if err := names.BuildNameKeys([]string{missing}, nil); err == nil {
+		t.Fatal("name index build must report an unavailable root")
+	}
+}
