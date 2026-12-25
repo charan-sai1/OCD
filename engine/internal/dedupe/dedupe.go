@@ -103,6 +103,9 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 				}
 				return nil
 			}
+			if d.Name() == manifestFileName || strings.HasPrefix(d.Name(), ".ocd-manifest-") {
+				return nil
+			}
 			info, err := d.Info()
 			if err != nil {
 				return err
@@ -343,7 +346,8 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 			}
 			moved, err := moveFile(f.Path, dest, g.Hash)
 			if err != nil {
-				_ = updateManifestEntry(manifest, entryIndex, "failed")
+				// Keep the entry pending. Restore can determine from the two
+				// paths and hashes whether the move happened before the error.
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", f.Path, err))
 				continue
 			}
