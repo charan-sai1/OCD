@@ -253,3 +253,18 @@ func TestQuarantineSkipsFilesChangedSinceScan(t *testing.T) {
 	if !exists(dup) { t.Fatal("changed source file was moved") }
 	if len(res.Errors) == 0 { t.Fatal("expected a stale-scan warning") }
 }
+
+
+func TestScanExcludesConfiguredQuarantineFolder(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "Photos")
+	quarantine := filepath.Join(root, "Quarantine")
+	write(t, filepath.Join(source, "one.jpg"), "same media bytes")
+	write(t, filepath.Join(source, "two.jpg"), "same media bytes")
+	write(t, filepath.Join(quarantine, "old-copy.jpg"), "same media bytes")
+
+	res, err := FindDuplicates(Options{Dirs: []string{root}, ExcludePaths: []string{quarantine}}, nil)
+	if err != nil { t.Fatal(err) }
+	if len(res.Groups) != 1 { t.Fatalf("groups=%d, want 1", len(res.Groups)) }
+	if len(res.Groups[0].Files) != 2 { t.Fatalf("group contains %d files, quarantine folder was not excluded", len(res.Groups[0].Files)) }
+}
