@@ -63,7 +63,7 @@ export default function BackupsScreen() {
         </Panel>
         <Panel>
           <Label>Backup actions</Label>
-          <Text style={[styles.note, { color: theme.muted }]}>Selected phone media is copied to the computer inbox over your local network. After uploads finish, run the verified import below. OCD never deletes originals from your phone.</Text>
+          <Text style={[styles.note, { color: theme.muted }]}>Selected phone media is copied to the computer inbox over your local network. Import verifies the destination copy before clearing the temporary inbox file. Originals on your phone are never deleted.</Text>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(true)} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}><Text style={{ color: theme.text, fontWeight: "700" }}>Preview backup</Text></Pressable>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(false)} style={[styles.button, { backgroundColor: theme.text }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Back up inbox</Text></Pressable>
         </Panel>
