@@ -1,0 +1,202 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"ocd/internal/hashx"
+)
+
+const maxMobileUploadBytes int64 = 200 << 30
+
+// mobileUpload streams one media file into the configured inbox. The upload is
+// staged outside the visible inbox, synced, hashed and only then published.
+func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	inbox := s.phone.get().Inbox
+	if inbox == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "configure a phone inbox on the computer first"})
+		return
+	}
+	info, err := os.Stat(inbox)
+	if err != nil || !info.IsDir() {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the configured phone inbox is not available"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxMobileUploadBytes)
+	reader, err := r.MultipartReader()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "expected a multipart file upload"})
+		return
+	}
+
+	stage := filepath.Join(inbox, ".ocd-mobile-incoming")
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+
+	var relativePath, assetID, filename, tempPath string
+	var size int64
+	var digest string
+	fileCount := 0
+	cleanup := func() { if tempPath != "" { _ = os.Remove(tempPath) } }
+	defer cleanup()
+
+	for {
+		part, nextErr := reader.NextPart()
+		if nextErr == io.EOF { break }
+		if nextErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": nextErr.Error()})
+			return
+		}
+		switch part.FormName() {
+		case "relativePath":
+			b, readErr := io.ReadAll(io.LimitReader(part, 4096))
+			_ = part.Close()
+			if readErr != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": readErr.Error()}); return }
+			relativePath = strings.TrimSpace(string(b))
+		case "assetId":
+			b, readErr := io.ReadAll(io.LimitReader(part, 4096))
+			_ = part.Close()
+			if readErr != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": readErr.Error()}); return }
+			assetID = strings.TrimSpace(string(b))
+		case "file":
+			fileCount++
+			if fileCount > 1 {
+				_ = part.Close()
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "upload one file per request"})
+				return
+			}
+			filename = filepath.Base(strings.ReplaceAll(part.FileName(), "\\", "/"))
+			tmp, createErr := os.CreateTemp(stage, "upload-*.part")
+			if createErr != nil {
+				_ = part.Close()
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": createErr.Error()})
+				return
+			}
+			tempPath = tmp.Name()
+			h := sha256.New()
+			size, err = io.Copy(io.MultiWriter(tmp, h), part)
+			partErr := part.Close()
+			syncErr := tmp.Sync()
+			closeErr := tmp.Close()
+			if err != nil || partErr != nil || syncErr != nil || closeErr != nil {
+				if err != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				} else if partErr != nil { writeJSON(w, http.StatusBadRequest, map[string]any{"error": partErr.Error()})
+				} else if syncErr != nil { writeJSON(w, http.StatusInternalServerError, map[string]any{"error": syncErr.Error()})
+				} else { writeJSON(w, http.StatusInternalServerError, map[string]any{"error": closeErr.Error()}) }
+				return
+			}
+			digest = hex.EncodeToString(h.Sum(nil))
+		default:
+			_, _ = io.Copy(io.Discard, io.LimitReader(part, 4096))
+			_ = part.Close()
+		}
+	}
+
+	if fileCount != 1 || tempPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "file field is required"})
+		return
+	}
+	if relativePath == "" { relativePath = filename }
+	rel, err := safeMobileRelativePath(relativePath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if !mediaExtensions()[strings.ToLower(filepath.Ext(rel))] {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"error": "only supported photo and video formats can be uploaded"})
+		return
+	}
+
+	target := filepath.Join(inbox, rel)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	target, alreadyThere, err := mobileUploadTarget(target, digest)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if alreadyThere {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"uploaded": false, "duplicate": true, "assetId": assetID,
+			"relativePath": rel, "storedPath": target, "size": size, "sha256": digest,
+		})
+		return
+	}
+	if err := copyMobileUpload(tempPath, target, digest); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	_ = os.Remove(tempPath)
+	tempPath = ""
+	s.emitJSON("mobile-upload", 1, 1, rel)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uploaded": true, "duplicate": false, "assetId": assetID,
+		"relativePath": rel, "storedPath": target, "size": size, "sha256": digest,
+	})
+}
+
+func safeMobileRelativePath(raw string) (string, error) {
+	normal := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+	if normal == "" || strings.HasPrefix(normal, "/") || strings.Contains(normal, ":") {
+		return "", fmt.Errorf("invalid relative file path")
+	}
+	clean := filepath.Clean(filepath.FromSlash(normal))
+	sep := string(filepath.Separator)
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) ||
+		filepath.VolumeName(clean) != "" || strings.HasPrefix(clean, ".."+sep) {
+		return "", fmt.Errorf("file path must stay inside the phone inbox")
+	}
+	return clean, nil
+}
+
+func mobileUploadTarget(path, expectedHash string) (string, bool, error) {
+	ext := filepath.Ext(path)
+	stem := strings.TrimSuffix(path, ext)
+	for n := 0; ; n++ {
+		candidate := path
+		if n > 0 { candidate = fmt.Sprintf("%s (%d)%s", stem, n, ext) }
+		_, err := os.Lstat(candidate)
+		if os.IsNotExist(err) { return candidate, false, nil }
+		if err != nil { return "", false, err }
+		got, hashErr := hashx.File(candidate)
+		if hashErr == nil && got == expectedHash { return candidate, true, nil }
+	}
+}
+
+func copyMobileUpload(src, dst, expectedHash string) error {
+	in, err := os.Open(src)
+	if err != nil { return err }
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil { return err }
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if copyErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(dst)
+		if copyErr != nil { return copyErr }
+		if syncErr != nil { return syncErr }
+		return closeErr
+	}
+	got, err := hashx.File(dst)
+	if err != nil || got != expectedHash {
+		_ = os.Remove(dst)
+		if err != nil { return err }
+		return fmt.Errorf("uploaded file failed SHA-256 verification")
+	}
+	return nil
+}
