@@ -24,8 +24,9 @@ import (
 type Options struct {
 	Dirs     []string // roots to scan
 	MinSize  int64    // ignore files smaller than this (bytes); default 1
-	Exclude  []string // directory base-names to skip anywhere
-	Partial  int64    // partial-hash window; default 64 KiB
+	Exclude      []string // directory base-names to skip anywhere
+	ExcludePaths []string // absolute folders to omit when they are inside a scan root
+	Partial      int64    // partial-hash window; default 64 KiB
 	Progress func(Progress)
 }
 
@@ -64,6 +65,7 @@ type Result struct {
 var defaultExclude = []string{
 	"$RECYCLE.BIN", "System Volume Information", ".Spotlight-V100", ".Trashes",
 	".fseventsd", "@eaDir", "#recycle", ".git", "node_modules",
+	".ocd-incoming", ".ocd-mobile-incoming",
 }
 
 func (o Options) excludedDir(name string) bool {
@@ -93,11 +95,23 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 		if err != nil {
 			rootAbs = root
 		}
+		var excludedPaths []string
+		for _, excluded := range opts.ExcludePaths {
+			excludedAbs, absErr := filepath.Abs(excluded)
+			if absErr == nil && pathWithin(rootAbs, excludedAbs) {
+				excludedPaths = append(excludedPaths, excludedAbs)
+			}
+		}
 		walkErr := filepath.WalkDir(rootAbs, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err // fail closed; never report an incomplete scan as complete
 			}
 			if d.IsDir() {
+				for _, excluded := range excludedPaths {
+					if samePath(path, excluded) || pathWithin(excluded, path) {
+						return filepath.SkipDir
+					}
+				}
 				if path != rootAbs && opts.excludedDir(d.Name()) {
 					return filepath.SkipDir
 				}
