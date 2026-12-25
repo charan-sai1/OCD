@@ -1203,7 +1203,6 @@ $$('.pick').forEach(btn => {
     syncPick();
     if (field === 'inbox' || field === 'phoneDest') savePhone();
     if (field === 'quarantine') loadQuarantineHistory();
-    if (field === 'quarantine') loadQuarantineHistory();
   }, sel[field]);
 });
 $$('.pickclr').forEach(btn => {
@@ -2266,7 +2265,7 @@ function overlapNotes(q, dirs){
   const notes = [];
   for (const d of dirs){
     if (pathOverlap(q, d)){
-      notes.push(`${q} is inside ${d}, one of the folders you are checking. Copies land straight in ${q}, so the next scan of ${d} finds them again.`);
+      notes.push(`${q} is inside ${d}, one of the folders you are checking. Choose a separate quarantine folder outside the scanned libraries.`);
       break;
     }
   }
@@ -2284,7 +2283,7 @@ async function quarantine(dry){
   const notes = overlapNotes(sel.quarantine, dupDirs);
   if (!dry){
     const ask = 'Move all extra copies into the quarantine folder?\n\n' +
-      'They are placed straight into it, keeping their file names. Your originals and the first copy of each file are left untouched.' +
+      'Copies keep their original folder structure inside it. OCD records a restore journal so you can return them to their original locations. The keeper copy is left untouched.' +
       (notes.length ? '\n\nNote: ' + notes.join('\nNote: ') : '');
     if (!confirm(ask)) return;
   }
