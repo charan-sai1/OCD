@@ -823,6 +823,16 @@
       <div class="tools" id="indexInfo" style="margin-top:16px"></div>
 
       <div class="tools" id="toolList" style="margin-top:16px"></div>
+      <div class="card" style="margin-top:16px">
+        <h3 style="margin:0 0 6px">Pair the OCD mobile app</h3>
+        <p class="s">Open this page on the computer itself (127.0.0.1), reveal the token, then paste it into Settings on your phone. The token authorizes uploads and file-changing actions from paired devices.</p>
+        <button class="btn primary" id="pairingReveal">Reveal mobile pairing token</button>
+        <div id="pairingTokenWrap" hidden style="margin-top:12px">
+          <div class="code" id="pairingToken" style="word-break:break-all;user-select:all"></div>
+          <button class="btn ghost" id="pairingCopy" style="margin-top:8px">Copy token</button>
+        </div>
+        <div class="msg" id="pairingHint"></div>
+      </div>
       <div class="card">
         <div class="msg" style="margin-top:0">
 Install on this PC with winget:<br><br>
@@ -2373,6 +2383,27 @@ $('#dupRestore').onclick = async () => {
   if (result.errors && result.errors.length) lines.push(...result.errors);
   $('#restoreMsg').textContent = lines.join('\n');
   await loadQuarantineHistory();
+};
+
+$('#pairingReveal').onclick = async () => {
+  $('#pairingHint').textContent = 'Reading the local pairing token…';
+  try {
+    const result = await get('/api/mobile/pairing');
+    if (!result.token) throw new Error(result.error || 'Token unavailable.');
+    $('#pairingToken').textContent = result.token;
+    $('#pairingTokenWrap').hidden = false;
+    $('#pairingHint').textContent = 'Paste this token into Settings on your phone. Keep it private.';
+  } catch (e) {
+    $('#pairingHint').textContent = e.message || 'Open OCD at http://127.0.0.1 on this computer to reveal the token.';
+  }
+};
+$('#pairingCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#pairingToken').textContent);
+    $('#pairingHint').textContent = 'Pairing token copied.';
+  } catch {
+    $('#pairingHint').textContent = 'Select the token text and copy it manually.';
+  }
 };
 
 /* ---------- setup ---------- */
