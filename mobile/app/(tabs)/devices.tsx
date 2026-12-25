@@ -44,7 +44,7 @@ export default function DevicesScreen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read devices.");
     } finally { setBusy(false); }
-  }, [baseUrl]);
+  }, [baseUrl, mobileToken]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
