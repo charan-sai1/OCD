@@ -185,8 +185,13 @@ func Import(src Source, opts Options) (Result, error) {
 		// skipDuplicate records a file we deliberately did not copy. It is safe
 		// to wipe from the phone because identical content is already verified
 		// to be on the drive.
-		skipDuplicate := func(hash string) {
+		skipDuplicate := func(hash string, contentVerified bool) {
 			res.Skipped = append(res.Skipped, ImportedFile{From: f.RelPath, Hash: hash, Size: f.Size})
+			if opts.DeleteAfterVerify && !contentVerified {
+				// Filename + size is only a candidate match, never proof of identical bytes.
+				res.Errors = append(res.Errors, fmt.Sprintf("kept %s: filename and size match only; source was not deleted", f.RelPath))
+				return
+			}
 			if opts.DeleteAfterVerify {
 				if err := src.Remove(f.RelPath); err != nil {
 					res.Errors = append(res.Errors, fmt.Sprintf("delete %s: %v", f.RelPath, err))
@@ -199,8 +204,8 @@ func Import(src Source, opts Options) (Result, error) {
 		// Fast path: in "name" mode we can spot duplicates from the listing
 		// alone, without reading the file at all.
 		if opts.DupAction == "skip" && opts.DupCheck == "name" && opts.Index != nil {
-			if opts.Index.Has(nameKey(f.RelPath, f.Size)) {
-				skipDuplicate("")
+			if opts.Index.HasVerified(nameKey(f.RelPath, f.Size), "name") {
+				skipDuplicate("", false)
 				continue
 			}
 		}
@@ -229,9 +234,9 @@ func Import(src Source, opts Options) (Result, error) {
 			}
 			key = nameKey(f.RelPath, n)
 		}
-		if opts.DupAction == "skip" && opts.Index != nil && opts.Index.Has(key) {
+		if opts.DupAction == "skip" && opts.Index != nil && opts.Index.HasVerified(key, opts.DupCheck) {
 			_ = os.Remove(tmp)
-			skipDuplicate(h)
+			skipDuplicate(h, opts.DupCheck != "name")
 			continue
 		}
 
