@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "OCD Manager",
+    "slug": "ocd-manager",
+    "scheme": "ocd",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "life.ocd.manager"
+    },
+    "android": {
+      "package": "life.ocd.manager",
+      "adaptiveIcon": {
+        "backgroundColor": "#F4F4F2"
+      }
+    }
+  }
+}
