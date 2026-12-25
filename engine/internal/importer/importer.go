@@ -241,6 +241,11 @@ func Import(src Source, opts Options) (Result, error) {
 			continue
 		}
 
+		if err := os.Chmod(tmp, 0o644); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("set permissions %s: %v", f.RelPath, err))
+			_ = os.Remove(tmp)
+			continue
+		}
 		if !f.ModTime.IsZero() {
 			if err := os.Chtimes(tmp, f.ModTime, f.ModTime); err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("preserve timestamp %s: %v", f.RelPath, err))
