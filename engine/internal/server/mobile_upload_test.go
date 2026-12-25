@@ -99,3 +99,21 @@ func TestSafeMobileRelativePathRejectsCrossPlatformTraversal(t *testing.T) {
 		t.Fatalf("valid Windows-style relative path: got=%q err=%v", got, err)
 	}
 }
+
+
+func TestMobileUploadRejectsSymlinkEscapeFromInbox(t *testing.T) {
+	tmp := t.TempDir()
+	inbox := filepath.Join(tmp, "inbox")
+	outside := filepath.Join(tmp, "outside")
+	if err := os.MkdirAll(inbox, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(outside, 0755); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(inbox, "escape")); err != nil {
+		t.Skipf("symlinks are unavailable on this runner: %v", err)
+	}
+	s := newUploadTestServer(inbox)
+	rec := uploadRequest(t, s, "escape/outside.jpg", "outside.jpg", []byte("must remain inside"))
+	if rec.Code != http.StatusBadRequest { t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String()) }
+	if _, err := os.Stat(filepath.Join(outside, "outside.jpg")); !os.IsNotExist(err) {
+		t.Fatal("upload escaped the configured inbox through a symlink")
+	}
+}
