@@ -16,7 +16,6 @@
           "savePhotosPermission": "OCD can save restored photos to your library."
         }
       ],
-      "expo-document-picker",
       [
         "expo-file-system",
         {
