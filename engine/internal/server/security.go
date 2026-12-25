@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"path/filepath"
 	"strings"
 )
@@ -32,12 +33,19 @@ func isLoopbackRequest(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// protectWrites keeps the desktop's loopback UI working while requiring a
-// pairing token for state-changing requests arriving from another device.
-func (s *Server) protectWrites(next http.Handler) http.Handler {
+// protectRemoteAPI keeps the desktop's loopback UI working while requiring a
+// pairing token for all remote API access. Media reads are private too.
+func (s *Server) protectRemoteAPI(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost && r.Method != http.MethodPut &&
-			r.Method != http.MethodPatch && r.Method != http.MethodDelete {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/api/version" && r.Method == http.MethodGet {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/api/mobile/pairing" && r.Method == http.MethodGet {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -47,7 +55,7 @@ func (s *Server) protectWrites(next http.Handler) http.Handler {
 		}
 		provided := r.Header.Get("X-OCD-Token")
 		if s.mobileToken == "" || !hmac.Equal([]byte(provided), []byte(s.mobileToken)) {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "pair this device with OCD before changing files or settings"})
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "pair this device with OCD to access your private library"})
 			return
 		}
 		next.ServeHTTP(w, r)
