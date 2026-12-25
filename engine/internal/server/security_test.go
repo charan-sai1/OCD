@@ -1,0 +1,64 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRemoteWriteRequiresPairingToken(t *testing.T) {
+	s := &Server{mobileToken: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+	called := 0
+	handler := s.protectWrites(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	unauthorized := httptest.NewRequest(http.MethodPost, "/api/mobile/upload", nil)
+	unauthorized.RemoteAddr = "192.168.1.40:4567"
+	unauthorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorizedRec, unauthorized)
+	if unauthorizedRec.Code != http.StatusUnauthorized { t.Fatalf("status=%d body=%s", unauthorizedRec.Code, unauthorizedRec.Body.String()) }
+
+	authorized := httptest.NewRequest(http.MethodPost, "/api/mobile/upload", nil)
+	authorized.RemoteAddr = "192.168.1.40:4567"
+	authorized.Header.Set("X-OCD-Token", s.mobileToken)
+	authorizedRec := httptest.NewRecorder()
+	handler.ServeHTTP(authorizedRec, authorized)
+	if authorizedRec.Code != http.StatusNoContent { t.Fatalf("status=%d body=%s", authorizedRec.Code, authorizedRec.Body.String()) }
+
+	loopback := httptest.NewRequest(http.MethodPost, "/api/phone/import", nil)
+	loopback.RemoteAddr = "127.0.0.1:4567"
+	loopbackRec := httptest.NewRecorder()
+	handler.ServeHTTP(loopbackRec, loopback)
+	if loopbackRec.Code != http.StatusNoContent { t.Fatalf("loopback status=%d", loopbackRec.Code) }
+	if called != 2 { t.Fatalf("handler called %d times, want 2", called) }
+}
+
+func TestMobilePairingTokenOnlyRevealedToLoopback(t *testing.T) {
+	s := &Server{mobileToken: "pairing-secret"}
+	remote := httptest.NewRequest(http.MethodGet, "/api/mobile/pairing", nil)
+	remote.RemoteAddr = "192.168.1.40:4567"
+	remoteRec := httptest.NewRecorder()
+	s.mobilePairing(remoteRec, remote)
+	if remoteRec.Code != http.StatusForbidden { t.Fatalf("remote status=%d", remoteRec.Code) }
+
+	local := httptest.NewRequest(http.MethodGet, "/api/mobile/pairing", nil)
+	local.RemoteAddr = "127.0.0.1:4567"
+	localRec := httptest.NewRecorder()
+	s.mobilePairing(localRec, local)
+	if localRec.Code != http.StatusOK { t.Fatalf("local status=%d", localRec.Code) }
+	if !strings.Contains(localRec.Body.String(), "pairing-secret") { t.Fatal("local pairing token missing from response") }
+}
+
+func TestMobileTokenIsPersistedAcrossRestarts(t *testing.T) {
+	dir := t.TempDir()
+	first := loadMobileToken(dir)
+	second := loadMobileToken(dir)
+	if len(first) != 64 { t.Fatalf("token length=%d, want 64", len(first)) }
+	if first != second { t.Fatal("mobile token changed across restarts") }
+	if _, err := os.Stat(filepath.Join(dir, "mobile.token")); err != nil { t.Fatal(err) }
+}
