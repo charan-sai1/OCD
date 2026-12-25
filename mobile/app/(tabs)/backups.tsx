@@ -48,7 +48,10 @@ export default function BackupsScreen() {
 
   return (
     <Screen title="Backups" subtitle="Copy new media to your computer and verify it before anything is cleared.">
-      {!baseUrl ? <EmptyState title="Connect your computer" detail="Set your OCD desktop address in Settings to see backup destinations." /> : null}
+      {!baseUrl ? <EmptyState title="Connect your computer" detail="Set your OCD desktop address in Settings to see backup destinations. You can still copy directly to an external drive from the phone." /> : null}
+      <Pressable onPress={() => router.push("/select-media")} style={[styles.button, { backgroundColor: theme.text }]}>
+        <Text style={{ color: theme.background, fontWeight: "700" }}>Choose photos and videos from this phone</Text>
+      </Pressable>
       {state ? <>
         <Panel>
           <Label>Computer inbox</Label>
@@ -60,9 +63,6 @@ export default function BackupsScreen() {
         </Panel>
         <Panel>
           <Label>Backup actions</Label>
-          <Pressable onPress={() => router.push("/select-media")} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
-            <Text style={{ color: theme.text, fontWeight: "700" }}>Choose photos from this phone</Text>
-          </Pressable>
           <Text style={[styles.note, { color: theme.muted }]}>Selected phone media is copied to the computer inbox over your local network. After uploads finish, run the verified import below. OCD never deletes originals from your phone.</Text>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(true)} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}><Text style={{ color: theme.text, fontWeight: "700" }}>Preview backup</Text></Pressable>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(false)} style={[styles.button, { backgroundColor: theme.text }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Back up inbox</Text></Pressable>
