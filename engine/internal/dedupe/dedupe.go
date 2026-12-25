@@ -311,7 +311,7 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 			if f.Path == keeper.Path {
 				continue
 			}
-			if pathWithin(opts.QuarantineDir, f.Root) {
+			if pathWithin(f.Root, opts.QuarantineDir) {
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: quarantine folder is inside a scanned library; choose a separate folder", f.Path))
 				continue
 			}
@@ -441,7 +441,8 @@ func moveFile(src, dst string, expectedHashes ...string) (string, error) {
 	}
 	// Hard-link first where supported. Unlike Rename, Link refuses to replace
 	// an existing destination, closing the check-then-overwrite race.
-	if err := os.Link(src, dst); err == nil {
+	if expected != "" {
+		if err := os.Link(src, dst); err == nil {
 		got, hashErr := hashx.File(dst)
 		sourceNow, sourceErr := hashx.File(src)
 		if hashErr != nil || sourceErr != nil || got != expected || sourceNow != expected {
@@ -452,8 +453,9 @@ func moveFile(src, dst string, expectedHashes ...string) (string, error) {
 			_ = os.Remove(dst)
 			return "", err
 		}
-		if err := confirmMoved(src, dst); err != nil { return "", err }
-		return dst, nil
+			if err := confirmMoved(src, dst); err != nil { return "", err }
+			return dst, nil
+		}
 	}
 	// Cross-volume or hard-link-unsupported: copy exclusively, verify both
 	// copies, then remove the source.
