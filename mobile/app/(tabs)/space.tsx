@@ -11,7 +11,7 @@ type LibraryStats = { total: number; images: number; videos: number; bytes: numb
 
 export default function SpaceScreen() {
   const theme = useTheme();
-  const { baseUrl, quarantineDir: dir } = useConnection();
+  const { baseUrl, quarantineDir: dir, mobileToken } = useConnection();
   const [history, setHistory] = useState<History | null>(null);
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [serverDir, setServerDir] = useState("");
@@ -42,7 +42,7 @@ export default function SpaceScreen() {
     if (!serverDir) return;
     setBusy(true); setMessage(""); setError("");
     try {
-      const result = await apiPost<{ restored: number; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: false });
+      const result = await apiPost<{ restored: number; errors: string[] }>({ baseUrl, token: mobileToken }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: false });
       setMessage(`Restored ${result.restored} file(s).`);
       if (result.errors?.length) setError(result.errors.join("\n"));
       await load();
@@ -54,7 +54,7 @@ export default function SpaceScreen() {
     if (!serverDir) return;
     setBusy(true); setMessage(""); setError("");
     try {
-      const preview = await apiPost<{ restoredFiles: Entry[]; errors: string[] }>({ baseUrl }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: true });
+      const preview = await apiPost<{ restoredFiles: Entry[]; errors: string[] }>({ baseUrl, token: mobileToken }, "/api/dedupe/restore", { quarantineDir: serverDir, dryRun: true });
       const count = preview.restoredFiles?.length ?? 0;
       if (!count) {
         setMessage(preview.errors?.join("\n") || "There are no files ready to restore.");
