@@ -446,63 +446,104 @@ func pickKeeper(files []File, strategy string) File {
 func moveFile(src, dst string, expectedHashes ...string) (string, error) {
 	expected := ""
 	if len(expectedHashes) > 0 { expected = expectedHashes[0] }
-	if expected != "" {
-		current, err := hashx.File(src)
-		if err != nil { return "", err }
-		if current != expected { return "", fmt.Errorf("source changed since duplicate scan") }
-	}
 	if samePath(src, dst) {
 		return "", fmt.Errorf("refusing to move a file onto itself")
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err
 	}
-	// Hard-link first where supported. Unlike Rename, Link refuses to replace
-	// an existing destination, closing the check-then-overwrite race.
 	if expected != "" {
-		if err := os.Link(src, dst); err == nil {
-		got, hashErr := hashx.File(dst)
-		sourceNow, sourceErr := hashx.File(src)
-		if hashErr != nil || sourceErr != nil || got != expected || sourceNow != expected {
-			_ = os.Remove(dst)
-			return "", fmt.Errorf("post-link verification failed; source retained")
+		current, err := hashx.File(src)
+		if err != nil { return "", err }
+		if current != expected { return "", fmt.Errorf("source changed since duplicate scan") }
+	}
+
+	// Prefer an atomic, exclusive hard link on filesystems that support it.
+	// This avoids copying terabytes on NTFS/APFS/ext4 while never replacing an
+	// existing quarantine file. Unsupported filesystems fall back to a verified
+	// exclusive copy.
+	for attempt := 0; attempt < 32; attempt++ {
+		candidate := uniquePath(dst)
+		linkErr := os.Link(src, candidate)
+		if linkErr != nil {
+			if os.IsExist(linkErr) { continue }
+			break
+		}
+		want := expected
+		if want == "" {
+			want, linkErr = hashx.File(src)
+			if linkErr != nil { _ = os.Remove(candidate); return "", linkErr }
+		}
+		got, hashErr := hashx.File(candidate)
+		if hashErr != nil || got != want {
+			_ = os.Remove(candidate)
+			if hashErr != nil { return "", hashErr }
+			return "", fmt.Errorf("file changed while preparing quarantine; source retained")
 		}
 		if err := os.Remove(src); err != nil {
-			_ = os.Remove(dst)
+			_ = os.Remove(candidate)
 			return "", err
 		}
-			if err := confirmMoved(src, dst); err != nil { return "", err }
-			return dst, nil
+		// The source and destination shared an inode. Verify once more after
+		// unlinking the source; if a concurrent writer changed it, put it back.
+		after, afterErr := hashx.File(candidate)
+		if afterErr != nil || after != want {
+			if _, statErr := os.Stat(src); os.IsNotExist(statErr) {
+				if restoreErr := os.Rename(candidate, src); restoreErr != nil {
+					return "", fmt.Errorf("post-move verification failed (%v); restore failed (%w); file remains at %s", afterErr, restoreErr, candidate)
+				}
+			}
+			return "", fmt.Errorf("file changed during quarantine; source restored when possible")
 		}
+		if err := confirmMoved(src, candidate); err != nil {
+			return "", err
+		}
+		return candidate, nil
 	}
-	// Cross-volume or hard-link-unsupported: copy exclusively, verify both
-	// copies, then remove the source.
-	sh, err := hashx.File(src)
-	if err != nil { return "", err }
-	if expected != "" && sh != expected { return "", fmt.Errorf("source changed since duplicate scan") }
-	if err := copyFile(src, dst); err != nil {
-		return "", err
+
+	// Cross-volume or no-hardlink fallback: copy to an exclusive destination,
+	// verify both copies, recheck the source, then remove it.
+	for attempt := 0; attempt < 32; attempt++ {
+		candidate := uniquePath(dst)
+		sourceHash, err := hashx.File(src)
+		if err != nil { return "", err }
+		if expected != "" && sourceHash != expected {
+			return "", fmt.Errorf("source changed since duplicate scan")
+		}
+		if err := copyFile(src, candidate); err != nil {
+			if os.IsExist(err) { continue }
+			return "", err
+		}
+		destinationHash, err := hashx.File(candidate)
+		if err != nil || destinationHash != sourceHash {
+			_ = os.Remove(candidate)
+			if err != nil { return "", err }
+			return "", fmt.Errorf("verification failed for %s; source retained", src)
+		}
+		sourceNow, err := hashx.File(src)
+		if err != nil || sourceNow != sourceHash {
+			_ = os.Remove(candidate)
+			return "", fmt.Errorf("source changed during cross-volume copy; source retained")
+		}
+		if err := os.Remove(src); err != nil {
+			_ = os.Remove(candidate)
+			return "", err
+		}
+		after, err := hashx.File(candidate)
+		if err != nil || after != sourceHash {
+			if _, statErr := os.Stat(src); os.IsNotExist(statErr) {
+				if restoreErr := os.Rename(candidate, src); restoreErr != nil {
+					return "", fmt.Errorf("post-move verification failed (%v); restore failed (%w); file remains at %s", err, restoreErr, candidate)
+				}
+			}
+			return "", fmt.Errorf("destination changed during quarantine; source restored when possible")
+		}
+		if err := confirmMoved(src, candidate); err != nil {
+			return "", err
+		}
+		return candidate, nil
 	}
-	dh, err := hashx.File(dst)
-	if err != nil {
-		return "", err
-	}
-	if sh != dh {
-		_ = os.Remove(dst)
-		return "", fmt.Errorf("verification failed for %s; source retained", src)
-	}
-	sourceNow, err := hashx.File(src)
-	if err != nil || sourceNow != sh {
-		_ = os.Remove(dst)
-		return "", fmt.Errorf("source changed during cross-volume move; source retained")
-	}
-	if err := os.Remove(src); err != nil {
-		return "", err
-	}
-	if err := confirmMoved(src, dst); err != nil {
-		return "", err
-	}
-	return dst, nil
+	return "", fmt.Errorf("could not reserve a unique quarantine destination for %s", src)
 }
 
 // confirmMoved checks that a move really happened: the source is gone and the
