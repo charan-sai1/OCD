@@ -152,10 +152,9 @@ func countInbox(box string) inboxWatch {
 	out.Ready = true
 	wanted := mediaExtensions()
 	var newest time.Time
-	_ = filepath.WalkDir(box, func(p string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(box, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // a folder we cannot read is skipped, never fatal
-		}
+			return err
 		if d.IsDir() {
 			if p != box && phoneSkipFolder(d.Name()) {
 				return filepath.SkipDir
@@ -167,7 +166,7 @@ func countInbox(box string) inboxWatch {
 		}
 		info, ierr := d.Info()
 		if ierr != nil {
-			return nil
+			return ierr
 		}
 		out.Count++
 		out.Bytes += info.Size()
@@ -176,6 +175,10 @@ func countInbox(box string) inboxWatch {
 		}
 		return nil
 	})
+	if walkErr != nil {
+		out.Ready = false
+		out.Note = "one or more folders could not be read; fix permissions and refresh before importing"
+	}
 	out.Human = human(out.Bytes)
 	return out
 }
