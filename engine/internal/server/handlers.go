@@ -212,9 +212,48 @@ func (s *Server) dedupeQuarantine(w http.ResponseWriter, r *http.Request) {
 		"moved":      len(res.Moved),
 		"freedBytes": res.Freed,
 		"freedHuman": human(res.Freed),
-		"quarantine": req.QuarantineDir,
-		"sample":     sample,
+		"quarantine":   req.QuarantineDir,
+		"manifestPath": res.ManifestPath,
+		"sample":       sample,
 		"errors":     res.Errors,
+	})
+}
+
+func (s *Server) dedupeRestore(w http.ResponseWriter, r *http.Request) {
+	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
+	if r.Method == http.MethodGet {
+		if dir == "" { dir = filepath.Join(s.cfg.DataDir, "quarantine") }
+		entries, err := dedupe.ListQuarantine(dir)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "manifestPath": filepath.Join(dir, ".ocd-quarantine.json")})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		QuarantineDir string `json:"quarantineDir"`
+		DryRun bool `json:"dryRun"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if req.QuarantineDir == "" { req.QuarantineDir = dir }
+	if req.QuarantineDir == "" { req.QuarantineDir = filepath.Join(s.cfg.DataDir, "quarantine") }
+	res, err := dedupe.Restore(req.QuarantineDir, req.DryRun)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"dryRun": req.DryRun, "restored": len(res.Restored),
+		"restoredFiles": res.Restored, "skipped": res.Skipped,
+		"errors": res.Errors, "quarantine": req.QuarantineDir,
 	})
 }
 
