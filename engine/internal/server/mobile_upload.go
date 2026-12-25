@@ -42,8 +42,16 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stage := filepath.Join(inbox, ".ocd-mobile-incoming")
+	if err := validateInboxParent(inbox, stage); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
 	if err := os.MkdirAll(stage, 0o700); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := validateInboxParent(inbox, stage); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 
