@@ -31,7 +31,7 @@ export default function PhotoViewerScreen() {
       .then(result => { if (active) setItem(result.item); })
       .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not open this item."); });
     return () => { active = false; };
-  }, [baseUrl, key]);
+  }, [baseUrl, key, mobileToken]);
 
   const toggleFavorite = async () => {
     if (!item || busy) return;
