@@ -12,7 +12,7 @@ import (
 func TestRemoteWriteRequiresPairingToken(t *testing.T) {
 	s := &Server{mobileToken: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
 	called := 0
-	handler := s.protectWrites(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := s.protectRemoteAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called++
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -22,6 +22,12 @@ func TestRemoteWriteRequiresPairingToken(t *testing.T) {
 	unauthorizedRec := httptest.NewRecorder()
 	handler.ServeHTTP(unauthorizedRec, unauthorized)
 	if unauthorizedRec.Code != http.StatusUnauthorized { t.Fatalf("status=%d body=%s", unauthorizedRec.Code, unauthorizedRec.Body.String()) }
+
+	privateRead := httptest.NewRequest(http.MethodGet, "/api/photos", nil)
+	privateRead.RemoteAddr = "192.168.1.40:4567"
+	privateReadRec := httptest.NewRecorder()
+	handler.ServeHTTP(privateReadRec, privateRead)
+	if privateReadRec.Code != http.StatusUnauthorized { t.Fatalf("private read status=%d", privateReadRec.Code) }
 
 	authorized := httptest.NewRequest(http.MethodPost, "/api/mobile/upload", nil)
 	authorized.RemoteAddr = "192.168.1.40:4567"
