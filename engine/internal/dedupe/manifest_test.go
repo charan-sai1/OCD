@@ -3,6 +3,7 @@ package dedupe
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func TestQuarantineManifestRestoresOriginalPath(t *testing.T) {
 	if got != want { t.Fatal("restored content hash differs") }
 	info, err := os.Stat(duplicate)
 	if err != nil { t.Fatal(err) }
-	if info.Mode().Perm() != 0o640 { t.Fatalf("restored mode=%v, want 0640", info.Mode().Perm()) }
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 { t.Fatalf("restored mode=%v, want 0640", info.Mode().Perm()) }
 	if !info.ModTime().Equal(modTime) { t.Fatalf("restored mtime=%v, want %v", info.ModTime(), modTime) }
 	if exists(moved.Moved[0].To) { t.Fatal("quarantine copy still exists after restore") }
 }
@@ -63,12 +64,13 @@ func TestRestoreNeverOverwritesDifferentOriginal(t *testing.T) {
 	moved, err := Quarantine(scan.Groups, QuarantineOptions{QuarantineDir: quarantine})
 	if err != nil { t.Fatal(err) }
 	if len(moved.Moved) != 1 { t.Fatalf("moved=%d errors=%v", len(moved.Moved), moved.Errors) }
-	write(t, duplicate, "new unrelated content")
+	restoreTarget := moved.Moved[0].From
+	write(t, restoreTarget, "new unrelated content")
 
 	res, err := Restore(quarantine, false)
 	if err != nil { t.Fatal(err) }
 	if len(res.Restored) != 0 || len(res.Errors) == 0 { t.Fatalf("expected a restore conflict, got %+v", res) }
-	body, err := os.ReadFile(duplicate)
+	body, err := os.ReadFile(restoreTarget)
 	if err != nil { t.Fatal(err) }
 	if string(body) != "new unrelated content" { t.Fatal("restore overwrote the newer original") }
 	if !exists(moved.Moved[0].To) { t.Fatal("quarantined copy was lost") }
