@@ -15,7 +15,7 @@ type PhoneState = {
 export default function BackupsScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { baseUrl } = useConnection();
+  const { baseUrl, mobileToken } = useConnection();
   const [state, setState] = useState<PhoneState | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -36,7 +36,7 @@ export default function BackupsScreen() {
     setBusy(true); setMessage(""); setError("");
     try {
       const result = await apiPost<{ result: { imported: number; skipped: number; removed: number; human: string; errors: string[] } }>(
-        { baseUrl }, "/api/phone/import", { dryRun, clear: false }
+        { baseUrl, token: mobileToken }, "/api/phone/import", { dryRun, clear: false }
       );
       const r = result.result;
       setMessage(`${dryRun ? "Preview" : "Backup"} complete · ${r.imported} copied · ${r.skipped} already present · ${r.human} verified`);
