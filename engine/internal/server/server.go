@@ -37,6 +37,7 @@ type Server struct {
 
 	index  *media.Index
 	thumbs *media.Thumbs
+	mobileToken string
 
 	upd      *update.Manager
 	updateMu sync.Mutex
@@ -53,6 +54,7 @@ func New(cfg Config) *Server {
 		cfg.Version = "dev"
 	}
 	s := &Server{cfg: cfg, clients: map[chan string]struct{}{}}
+	s.mobileToken = loadMobileToken(cfg.DataDir)
 	s.upd = update.New(cfg.Version)
 
 	libsFile := filepath.Join(cfg.DataDir, "libraries.json")
@@ -122,12 +124,13 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/api/phone/import", s.phoneImportRun)
 	mux.HandleFunc("/api/mobile/upload", s.mobileUpload)
+	mux.HandleFunc("/api/mobile/pairing", s.mobilePairing)
 	mux.HandleFunc("/api/net", s.netInfo)
 	mux.HandleFunc("/api/version", s.versionInfo)
 	mux.HandleFunc("/api/update/check", s.updateCheck)
 	mux.HandleFunc("/api/update/apply", s.updateApply)
 	mux.HandleFunc("/", s.static)
-	return mux
+	return s.protectWrites(mux)
 }
 
 // ---- SSE broadcaster ----
