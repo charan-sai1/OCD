@@ -17,6 +17,7 @@ export default function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [quarantineStatus, setQuarantineStatus] = useState("");
+  const [pairingStatus, setPairingStatus] = useState("");
 
   const connect = async () => {
     const clean = draft.trim().replace(/\/+$/, "");
@@ -67,9 +68,10 @@ export default function SettingsScreen() {
           style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
         />
         <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>On the computer, open OCD at 127.0.0.1, go to Setup and reveal the mobile pairing token. This token is stored only on this phone and is required for uploads and file-changing actions.</Text>
-        <Pressable onPress={() => setMobileToken(tokenDraft).then(() => setStatus("Pairing token saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
+        <Pressable onPress={() => setMobileToken(tokenDraft).then(() => setPairingStatus("Pairing token saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
           <Text style={{ color: theme.text, fontWeight: "700" }}>Save pairing token</Text>
         </Pressable>
+        {pairingStatus ? <Text style={{ color: theme.success, fontSize: 12 }}>{pairingStatus}</Text> : null}
       </Panel>
       <Panel>
         <Label>Quarantine folder</Label>
