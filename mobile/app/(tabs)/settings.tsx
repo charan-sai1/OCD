@@ -1,0 +1,68 @@
+import React, { useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput } from "react-native";
+import { apiGet } from "../../src/api/client";
+import { Label, Panel, Screen } from "../../src/components/Screen";
+import { useConnection } from "../../src/state/ConnectionProvider";
+import { useTheme } from "../../src/theme";
+
+export default function SettingsScreen() {
+  const theme = useTheme();
+  const { baseUrl, setBaseUrl } = useConnection();
+  const [draft, setDraft] = useState(baseUrl);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  const connect = async () => {
+    const clean = draft.trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(clean)) {
+      setStatus("Enter a complete address, for example http://192.168.1.20:8090");
+      return;
+    }
+    setBusy(true); setStatus("");
+    try {
+      await apiGet({ baseUrl: clean }, "/api/version");
+      await setBaseUrl(clean);
+      setStatus("Connected. This address is stored only on this device.");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Could not reach OCD at that address.");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Screen title="Settings" subtitle="OCD works with your own storage. No account or cloud connection is required.">
+      <Panel>
+        <Label>Computer connection</Label>
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="http://192.168.1.20:8090"
+          placeholderTextColor={theme.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>Use the local network address shown by OCD Manager on your computer. Both devices must be on the same Wi-Fi.</Text>
+        <Pressable onPress={connect} disabled={busy} style={[styles.button, { backgroundColor: theme.text }]}><Text style={{ color: theme.background, fontWeight: "700" }}>{busy ? "Connecting…" : "Save and connect"}</Text></Pressable>
+        {busy ? <ActivityIndicator color={theme.text} /> : null}
+        {status ? <Text style={{ color: status.startsWith("Connected") ? theme.success : theme.muted, fontSize: 12 }}>{status}</Text> : null}
+        {baseUrl ? <Text style={{ color: theme.muted, fontSize: 11 }}>Current: {baseUrl}</Text> : null}
+      </Panel>
+      <Panel>
+        <Label>Privacy</Label>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "600" }}>Local-first by design</Text>
+        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>This app connects directly to your OCD computer over your local network. No cloud account, subscription, or remote media storage is used by this connection.</Text>
+      </Panel>
+      <Panel>
+        <Label>About</Label>
+        <Text style={{ color: theme.text, fontSize: 14, fontWeight: "700" }}>OCD Manager</Text>
+        <Text style={{ color: theme.muted, fontSize: 12 }}>Mobile companion · 0.1.0</Text>
+      </Panel>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  input: { height: 48, borderWidth: 1, borderRadius: 14, paddingHorizontal: 13, fontSize: 13 },
+  button: { minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" }
+});
