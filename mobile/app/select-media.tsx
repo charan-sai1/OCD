@@ -26,6 +26,7 @@ export default function SelectMediaScreen() {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [uploaded, setUploaded] = useState(0);
+  const [computerReady, setComputerReady] = useState(false);
 
   const selectedAssets = useMemo(() => queueAssets.filter(asset => selected[asset.id]), [queueAssets, selected]);
 
@@ -99,7 +100,7 @@ export default function SelectMediaScreen() {
   };
 
   const upload = async () => {
-    if (!baseUrl || selectedAssets.length === 0 || busy) return;
+    if (!baseUrl || !mobileToken || !computerReady || selectedAssets.length === 0 || busy) return;
     setBusy(true); setError(""); setUploaded(0);
     let complete = 0;
     try {
@@ -200,9 +201,10 @@ export default function SelectMediaScreen() {
             <Text style={{ color: theme.text, fontWeight: "700" }}>Select loaded</Text>
           </Pressable>
         </View>
-        <Pressable onPress={upload} disabled={!baseUrl || selectedAssets.length === 0 || busy} style={[styles.upload, { backgroundColor: theme.text, opacity: selectedAssets.length && baseUrl ? 1 : 0.4 }]}>
+        <Pressable onPress={upload} disabled={!baseUrl || !mobileToken || !computerReady || selectedAssets.length === 0 || busy} style={[styles.upload, { backgroundColor: theme.text, opacity: selectedAssets.length && baseUrl && mobileToken && computerReady ? 1 : 0.4 }]}>
           <Text style={{ color: theme.background, fontWeight: "700" }}>Copy selected to computer</Text>
         </Pressable>
+        {!computerReady ? <Text style={{ color: theme.muted, fontSize: 11 }}>Pair with OCD and configure a computer inbox to enable network backup.</Text> : null}
         <Pressable onPress={copyToDrive} disabled={!directDriveUri || selectedAssets.length === 0 || busy} style={[styles.upload, { backgroundColor: theme.surfaceAlt, opacity: selectedAssets.length && directDriveUri ? 1 : 0.4 }]}>
           <Text style={{ color: theme.text, fontWeight: "700" }}>Copy selected to USB / external drive</Text>
         </Pressable>
