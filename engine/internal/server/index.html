@@ -1214,6 +1214,7 @@ $$('.pickclr').forEach(btn => {
     if (field === 'source'){ sel.sourceType = 'folder'; $('#deviceChips').innerHTML = ''; }
     syncPick();
     if (field === 'inbox' || field === 'phoneDest') savePhone();
+    if (field === 'quarantine') loadQuarantineHistory();
   };
 });
 
