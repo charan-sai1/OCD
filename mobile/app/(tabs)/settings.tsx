@@ -7,11 +7,13 @@ import { useTheme } from "../../src/theme";
 
 export default function SettingsScreen() {
   const theme = useTheme();
-  const { baseUrl, setBaseUrl, quarantineDir, setQuarantineDir } = useConnection();
+  const { baseUrl, setBaseUrl, quarantineDir, setQuarantineDir, mobileToken, setMobileToken } = useConnection();
   const [draft, setDraft] = useState(baseUrl);
   const [quarantineDraft, setQuarantineDraft] = useState(quarantineDir);
+  const [tokenDraft, setTokenDraft] = useState(mobileToken);
   useEffect(() => { setDraft(baseUrl); }, [baseUrl]);
   useEffect(() => { setQuarantineDraft(quarantineDir); }, [quarantineDir]);
+  useEffect(() => { setTokenDraft(mobileToken); }, [mobileToken]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [quarantineStatus, setQuarantineStatus] = useState("");
@@ -51,6 +53,23 @@ export default function SettingsScreen() {
         {busy ? <ActivityIndicator color={theme.text} /> : null}
         {status ? <Text style={{ color: status.startsWith("Connected") ? theme.success : theme.muted, fontSize: 12 }}>{status}</Text> : null}
         {baseUrl ? <Text style={{ color: theme.muted, fontSize: 11 }}>Current: {baseUrl}</Text> : null}
+      </Panel>
+      <Panel>
+        <Label>Device pairing</Label>
+        <TextInput
+          value={tokenDraft}
+          onChangeText={setTokenDraft}
+          placeholder="Paste the pairing token from OCD on your computer"
+          placeholderTextColor={theme.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={{ color: theme.muted, fontSize: 12, lineHeight: 18 }}>On the computer, open OCD at 127.0.0.1, go to Setup and reveal the mobile pairing token. This token is stored only on this phone and is required for uploads and file-changing actions.</Text>
+        <Pressable onPress={() => setMobileToken(tokenDraft).then(() => setStatus("Pairing token saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
+          <Text style={{ color: theme.text, fontWeight: "700" }}>Save pairing token</Text>
+        </Pressable>
       </Panel>
       <Panel>
         <Label>Quarantine folder</Label>
