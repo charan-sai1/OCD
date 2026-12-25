@@ -14,6 +14,7 @@ import (
 const manifestFileName = ".ocd-quarantine.json"
 
 type ManifestEntry struct {
+	Root      string    `json:"root"`
 	From      string    `json:"from"`
 	To        string    `json:"to"`
 	SHA256    string    `json:"sha256"`
@@ -139,8 +140,16 @@ func Restore(quarantineDir string, dryRun bool) (RestoreResult, error) {
 		if entry.Status == "restored" || entry.Status == "failed" {
 			continue
 		}
-		if entry.From == "" || entry.To == "" || entry.SHA256 == "" {
+		if entry.Root == "" || entry.From == "" || entry.To == "" || entry.SHA256 == "" {
 			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d is incomplete", i))
+			continue
+		}
+		if !pathWithin(entry.Root, entry.From) {
+			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d: original path is outside its recorded library root", i))
+			continue
+		}
+		if !pathWithin(quarantineDir, entry.To) {
+			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d: quarantined path is outside the selected quarantine folder", i))
 			continue
 		}
 		sourceHash, sourceErr := hashx.File(entry.To)
