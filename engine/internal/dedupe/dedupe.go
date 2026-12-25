@@ -5,6 +5,8 @@
 package dedupe
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -210,6 +212,7 @@ func FindDuplicates(opts Options, progress func(Progress)) (Result, error) {
 // QuarantineOptions controls how redundant copies are handled.
 type QuarantineOptions struct {
 	QuarantineDir string // where redundant copies are moved
+	ManifestPath  string // durable restore journal; defaults inside QuarantineDir
 	Keep          string // keeper strategy: "first" (default), "shortest", "oldest"
 	DryRun        bool
 	Progress      func(Progress)
@@ -217,9 +220,10 @@ type QuarantineOptions struct {
 
 // QuarantineResult summarises a quarantine run.
 type QuarantineResult struct {
-	Moved  []MovedFile `json:"moved"`
-	Errors []string    `json:"errors"`
-	Freed  int64       `json:"freed"`
+	Moved        []MovedFile `json:"moved"`
+	Errors       []string    `json:"errors"`
+	Freed        int64       `json:"freed"`
+	ManifestPath string      `json:"manifestPath"`
 }
 
 // MovedFile records a single quarantined file.
@@ -230,10 +234,8 @@ type MovedFile struct {
 	Group string `json:"group"`
 }
 
-// flatDest returns a free path for a copy inside dir. Duplicates are dropped
-// straight into the chosen folder, so names collide easily: the file's own name
-// is tried first, then "name (1).jpg", "name (2).jpg" and so on, skipping names
-// already on disk and names claimed earlier in the same batch.
+// flatDest returns a free path for a copy inside dir. Kept for compatibility
+// with older callers and tests; new quarantine runs preserve the source layout.
 func flatDest(dir, name string, claimed map[string]bool) string {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -288,6 +290,11 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 		}
 	}
 
+	manifest := opts.ManifestPath
+	if manifest == "" {
+		manifest = manifestPath(opts.QuarantineDir)
+	}
+	out.ManifestPath = manifest
 	claimed := map[string]bool{}
 	for _, g := range groups {
 		if len(g.Files) < 2 || g.Hash == "" {
@@ -304,8 +311,8 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 			if f.Path == keeper.Path {
 				continue
 			}
-			if samePath(opts.QuarantineDir, filepath.Dir(f.Path)) {
-				out.Errors = append(out.Errors, fmt.Sprintf("%s: already sits in the quarantine folder - choose a different folder", f.Path))
+			if pathWithin(opts.QuarantineDir, f.Root) {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: quarantine folder is inside a scanned library; choose a separate folder", f.Path))
 				continue
 			}
 			currentHash, hashErr := hashx.File(f.Path)
@@ -313,16 +320,37 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: file changed or is unreadable since scan; skipped", f.Path))
 				continue
 			}
-			dest := flatDest(opts.QuarantineDir, filepath.Base(f.Path), claimed)
+			dest := quarantineDest(opts.QuarantineDir, f, claimed)
 			if opts.DryRun {
 				out.Moved = append(out.Moved, MovedFile{From: f.Path, To: dest, Size: f.Size, Group: g.Hash})
 				out.Freed += f.Size
 				continue
 			}
+			info, statErr := os.Stat(f.Path)
+			if statErr != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", f.Path, statErr))
+				continue
+			}
+			now := time.Now().UTC()
+			entryIndex, journalErr := addManifestEntry(manifest, ManifestEntry{
+				From: f.Path, To: dest, SHA256: g.Hash, Size: info.Size(),
+				Mode: uint32(info.Mode().Perm()), ModTime: info.ModTime(),
+				Status: "pending", CreatedAt: now, UpdatedAt: now,
+			})
+			if journalErr != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: could not write quarantine journal; not moved: %v", f.Path, journalErr))
+				continue
+			}
 			moved, err := moveFile(f.Path, dest, g.Hash)
 			if err != nil {
+				_ = updateManifestEntry(manifest, entryIndex, "failed")
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", f.Path, err))
 				continue
+			}
+			if err := updateManifestEntry(manifest, entryIndex, "quarantined"); err != nil {
+				// The pending journal entry is sufficient for recovery: Restore
+				// verifies both paths and the recorded hash before doing anything.
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: moved, but journal status update failed: %v", f.Path, err))
 			}
 			out.Moved = append(out.Moved, MovedFile{From: f.Path, To: moved, Size: f.Size, Group: g.Hash})
 			out.Freed += f.Size
@@ -332,6 +360,44 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 		opts.Progress(Progress{Phase: "done", Done: len(out.Moved)})
 	}
 	return out, nil
+}
+
+func pathWithin(parent, child string) bool {
+	if parent == "" || child == "" { return false }
+	p, err1 := filepath.Abs(parent)
+	c, err2 := filepath.Abs(child)
+	if err1 != nil || err2 != nil { return false }
+	rel, err := filepath.Rel(p, c)
+	if err != nil { return false }
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// quarantineDest keeps each source's relative directory structure. A short
+// root fingerprint prevents two libraries with the same folder name colliding.
+func quarantineDest(dir string, f File, claimed map[string]bool) string {
+	root := filepath.Clean(f.Root)
+	rel, err := filepath.Rel(root, f.Path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		rel = filepath.Base(f.Path)
+	}
+	label := filepath.Base(root)
+	if label == "." || label == string(filepath.Separator) || label == "" { label = "library" }
+	label = strings.NewReplacer(":", "_", "/", "_", "\\", "_").Replace(label)
+	sum := sha256.Sum256([]byte(root))
+	base := filepath.Join(dir, fmt.Sprintf("%s-%s", label, hex.EncodeToString(sum[:4])), rel)
+	candidate := base
+	for n := 1; ; n++ {
+		key := pathKey(candidate)
+		if !claimed[key] {
+			if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+				claimed[key] = true
+				return candidate
+			}
+		}
+		ext := filepath.Ext(base)
+		stem := strings.TrimSuffix(base, ext)
+		candidate = fmt.Sprintf("%s (%d)%s", stem, n, ext)
+	}
 }
 
 func pickKeeper(files []File, strategy string) File {
@@ -373,26 +439,24 @@ func moveFile(src, dst string, expectedHashes ...string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err
 	}
-	// Avoid clobbering an existing quarantined file with the same name.
-	dst = uniquePath(dst)
-	if err := os.Rename(src, dst); err == nil {
-		if expected != "" {
-			got, hashErr := hashx.File(dst)
-			if hashErr != nil || got != expected {
-				if _, statErr := os.Stat(src); os.IsNotExist(statErr) {
-					if restoreErr := os.Rename(dst, src); restoreErr != nil {
-						return "", fmt.Errorf("post-move verification failed (%v); restore failed (%w); file remains at %s", hashErr, restoreErr, dst)
-					}
-				}
-				return "", fmt.Errorf("post-move verification failed; source restored when possible")
-			}
+	// Hard-link first where supported. Unlike Rename, Link refuses to replace
+	// an existing destination, closing the check-then-overwrite race.
+	if err := os.Link(src, dst); err == nil {
+		got, hashErr := hashx.File(dst)
+		sourceNow, sourceErr := hashx.File(src)
+		if hashErr != nil || sourceErr != nil || got != expected || sourceNow != expected {
+			_ = os.Remove(dst)
+			return "", fmt.Errorf("post-link verification failed; source retained")
 		}
-		if err := confirmMoved(src, dst); err != nil {
+		if err := os.Remove(src); err != nil {
+			_ = os.Remove(dst)
 			return "", err
 		}
+		if err := confirmMoved(src, dst); err != nil { return "", err }
 		return dst, nil
 	}
-	// Cross-device: copy, verify, then remove the source.
+	// Cross-volume or hard-link-unsupported: copy exclusively, verify both
+	// copies, then remove the source.
 	sh, err := hashx.File(src)
 	if err != nil { return "", err }
 	if expected != "" && sh != expected { return "", fmt.Errorf("source changed since duplicate scan") }
@@ -441,12 +505,14 @@ func confirmMoved(src, dst string) error {
 }
 
 func copyFile(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil { return err }
 	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	mode := info.Mode().Perm()
+	if mode == 0 { mode = 0o600 }
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil { return err }
 	_, copyErr := io.Copy(out, in)
 	syncErr := out.Sync()
@@ -457,6 +523,8 @@ func copyFile(src, dst string) error {
 		if syncErr != nil { return syncErr }
 		return closeErr
 	}
+	if err := os.Chmod(dst, mode); err != nil { _ = os.Remove(dst); return err }
+	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil { _ = os.Remove(dst); return err }
 	return nil
 }
 
