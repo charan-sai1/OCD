@@ -75,9 +75,12 @@ itself, so this is a one-time step.
 
 The other platforms are the same, with the matching file name: `chmod +x` once,
 and on macOS also `xattr -d com.apple.quarantine <file>`.
-The current release is a desktop engine with a browser-based companion interface;
-phones can open that interface over the same Wi-Fi. A native Android/iOS app is
-not included in this repository yet and is a separate product-development item.
+The desktop engine includes a browser interface, and a native Expo companion is
+being built in `mobile/`. The mobile app now has the five product areas (Photos,
+Devices, Backups, Space and Settings), local-network gallery browsing, video
+playback, favorites, phone-to-computer uploads, and verified copies to a
+user-selected external folder. It is still under active development; see
+[`mobile/README.md`](mobile/README.md) for the current integration status.
 
 **Building from source:**
 
