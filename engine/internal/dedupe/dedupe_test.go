@@ -3,6 +3,7 @@ package dedupe
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"ocd/internal/hashx"
@@ -30,9 +31,9 @@ func fileHash(t *testing.T, path string) string {
 	return h
 }
 
-// Duplicates must land directly in the chosen folder, keeping only their own
-// file name - no drive letter, no copy of the original folder structure.
-func TestQuarantineFlattensIntoFolder(t *testing.T) {
+// Quarantine preserves the original relative directory layout beneath a
+// stable per-library folder so files can be restored without name collisions.
+func TestQuarantinePreservesRelativePath(t *testing.T) {
 	tmp := t.TempDir()
 	root := filepath.Join(tmp, "src")
 	quar := filepath.Join(tmp, "q")
@@ -56,12 +57,12 @@ func TestQuarantineFlattensIntoFolder(t *testing.T) {
 	if len(res.Moved) != 1 {
 		t.Fatalf("moved = %d, want 1", len(res.Moved))
 	}
-	want := filepath.Join(quar, "a.jpg")
-	if !samePath(res.Moved[0].To, want) {
-		t.Fatalf("destination = %q, want %q", res.Moved[0].To, want)
+	rel, err := filepath.Rel(quar, res.Moved[0].To)
+	if err != nil || !strings.HasSuffix(filepath.ToSlash(rel), "/deep/deeper/a.jpg") {
+		t.Fatalf("quarantine path did not preserve relative directories: %q (%v)", rel, err)
 	}
-	if !exists(want) {
-		t.Fatalf("file not in quarantine: %s", want)
+	if !exists(res.Moved[0].To) {
+		t.Fatalf("file not in quarantine: %s", res.Moved[0].To)
 	}
 	if !exists(keep) {
 		t.Fatalf("keeper was touched: %s", keep)
@@ -105,8 +106,8 @@ func TestQuarantineAboveRootStillMoves(t *testing.T) {
 	if exists(dup) {
 		t.Fatalf("duplicate still at its original path: %s", dup)
 	}
-	if !exists(filepath.Join(tmp, "a.jpg")) {
-		t.Fatalf("duplicate did not land in the quarantine folder")
+	if !exists(res.Moved[0].To) {
+		t.Fatalf("duplicate did not land in the quarantine folder: %s", res.Moved[0].To)
 	}
 }
 
@@ -135,10 +136,15 @@ func TestQuarantineResolvesNameClashes(t *testing.T) {
 	if len(res.Moved) != 2 {
 		t.Fatalf("moved = %d, want 2 (errors: %v)", len(res.Moved), res.Errors)
 	}
-	for _, want := range []string{"a.jpg", "a (1).jpg"} {
-		if !exists(filepath.Join(quar, want)) {
-			t.Fatalf("missing %s in quarantine (moved: %v)", want, res.Moved)
+	for _, want := range []string{"one/a.jpg", "two/a.jpg"} {
+		found := false
+		for _, moved := range res.Moved {
+			rel, err := filepath.Rel(quar, moved.To)
+			if err == nil && strings.HasSuffix(filepath.ToSlash(rel), "/"+want) && exists(moved.To) {
+				found = true
+			}
 		}
+		if !found { t.Fatalf("missing preserved path %s in quarantine (moved: %v)", want, res.Moved) }
 	}
 }
 
