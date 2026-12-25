@@ -162,6 +162,9 @@ func countInbox(box string) inboxWatch {
 			}
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if !wanted[strings.ToLower(filepath.Ext(d.Name()))] {
 			return nil
 		}
