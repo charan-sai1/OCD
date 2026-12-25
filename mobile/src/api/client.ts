@@ -26,7 +26,9 @@ export type ApiContext = { baseUrl: string; token?: string };
 
 export async function apiGet<T>(ctx: ApiContext, path: string): Promise<T> {
   if (!ctx.baseUrl) throw new Error("Connect to your computer in Settings first.");
-  const response = await fetch(ctx.baseUrl + path);
+  const response = await fetch(ctx.baseUrl + path, {
+    headers: ctx.token ? { "X-OCD-Token": ctx.token } : {}
+  });
   if (!response.ok) throw new Error(`OCD returned ${response.status}`);
   return response.json() as Promise<T>;
 }
