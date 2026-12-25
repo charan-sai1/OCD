@@ -65,10 +65,11 @@ var defaultExclude = []string{
 }
 
 func (o Options) excludedDir(name string) bool {
-	for _, e := range append(defaultExclude, o.Exclude...) {
-		if strings.EqualFold(name, e) {
-			return true
-		}
+	for _, e := range defaultExclude {
+		if strings.EqualFold(name, e) { return true }
+	}
+	for _, e := range o.Exclude {
+		if strings.EqualFold(name, e) { return true }
 	}
 	return false
 }
@@ -92,7 +93,7 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 		}
 		walkErr := filepath.WalkDir(rootAbs, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
-				return nil // skip unreadable entries
+				return err // fail closed; never report an incomplete scan as complete
 			}
 			if d.IsDir() {
 				if path != rootAbs && opts.excludedDir(d.Name()) {
@@ -102,7 +103,7 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 			}
 			info, err := d.Info()
 			if err != nil {
-				return nil
+				return err
 			}
 			if info.Size() < opts.MinSize {
 				return nil
@@ -164,7 +165,7 @@ func FindDuplicates(opts Options, progress func(Progress)) (Result, error) {
 		}
 		h, err := hashx.Partial(f.Path, opts.Partial)
 		if err != nil {
-			continue
+			return Result{}, fmt.Errorf("partial hash %s: %w", f.Path, err)
 		}
 		key := fmt.Sprintf("%d:%s", f.Size, h)
 		byPartial[key] = append(byPartial[key], f)
@@ -182,7 +183,7 @@ func FindDuplicates(opts Options, progress func(Progress)) (Result, error) {
 			emit(Progress{Phase: "full", Done: n, Message: f.Path})
 			h, err := hashx.File(f.Path)
 			if err != nil {
-				continue
+				return Result{}, fmt.Errorf("full hash %s: %w", f.Path, err)
 			}
 			byFull[h] = append(byFull[h], f)
 		}
@@ -289,7 +290,16 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 
 	claimed := map[string]bool{}
 	for _, g := range groups {
+		if len(g.Files) < 2 || g.Hash == "" {
+			out.Errors = append(out.Errors, "skipped invalid duplicate group: missing hash or fewer than two files")
+			continue
+		}
 		keeper := pickKeeper(g.Files, opts.Keep)
+		keeperHash, keeperErr := hashx.File(keeper.Path)
+		if keeperErr != nil || keeperHash != g.Hash {
+			out.Errors = append(out.Errors, fmt.Sprintf("%s: keeper no longer matches scan; rescan before quarantine", keeper.Path))
+			continue
+		}
 		for _, f := range g.Files {
 			if f.Path == keeper.Path {
 				continue
@@ -298,13 +308,18 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: already sits in the quarantine folder - choose a different folder", f.Path))
 				continue
 			}
+			currentHash, hashErr := hashx.File(f.Path)
+			if hashErr != nil || currentHash != g.Hash {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: file changed or is unreadable since scan; skipped", f.Path))
+				continue
+			}
 			dest := flatDest(opts.QuarantineDir, filepath.Base(f.Path), claimed)
 			if opts.DryRun {
 				out.Moved = append(out.Moved, MovedFile{From: f.Path, To: dest, Size: f.Size, Group: g.Hash})
 				out.Freed += f.Size
 				continue
 			}
-			moved, err := moveFile(f.Path, dest)
+			moved, err := moveFile(f.Path, dest, g.Hash)
 			if err != nil {
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", f.Path, err))
 				continue
@@ -344,7 +359,14 @@ func pickKeeper(files []File, strategy string) File {
 // to move a file onto itself, and confirms every move afterwards: if the source
 // is still there, or the destination is missing, it reports an error instead of
 // letting the caller count the file as freed.
-func moveFile(src, dst string) (string, error) {
+func moveFile(src, dst string, expectedHashes ...string) (string, error) {
+	expected := ""
+	if len(expectedHashes) > 0 { expected = expectedHashes[0] }
+	if expected != "" {
+		current, err := hashx.File(src)
+		if err != nil { return "", err }
+		if current != expected { return "", fmt.Errorf("source changed since duplicate scan") }
+	}
 	if samePath(src, dst) {
 		return "", fmt.Errorf("refusing to move a file onto itself")
 	}
@@ -354,6 +376,17 @@ func moveFile(src, dst string) (string, error) {
 	// Avoid clobbering an existing quarantined file with the same name.
 	dst = uniquePath(dst)
 	if err := os.Rename(src, dst); err == nil {
+		if expected != "" {
+			got, hashErr := hashx.File(dst)
+			if hashErr != nil || got != expected {
+				if _, statErr := os.Stat(src); os.IsNotExist(statErr) {
+					if restoreErr := os.Rename(dst, src); restoreErr != nil {
+						return "", fmt.Errorf("post-move verification failed (%v); restore failed (%w); file remains at %s", hashErr, restoreErr, dst)
+					}
+				}
+				return "", fmt.Errorf("post-move verification failed; source restored when possible")
+			}
+		}
 		if err := confirmMoved(src, dst); err != nil {
 			return "", err
 		}
@@ -361,9 +394,8 @@ func moveFile(src, dst string) (string, error) {
 	}
 	// Cross-device: copy, verify, then remove the source.
 	sh, err := hashx.File(src)
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
+	if expected != "" && sh != expected { return "", fmt.Errorf("source changed since duplicate scan") }
 	if err := copyFile(src, dst); err != nil {
 		return "", err
 	}
@@ -372,7 +404,13 @@ func moveFile(src, dst string) (string, error) {
 		return "", err
 	}
 	if sh != dh {
-		return "", fmt.Errorf("verification failed for %s", src)
+		_ = os.Remove(dst)
+		return "", fmt.Errorf("verification failed for %s; source retained", src)
+	}
+	sourceNow, err := hashx.File(src)
+	if err != nil || sourceNow != sh {
+		_ = os.Remove(dst)
+		return "", fmt.Errorf("source changed during cross-volume move; source retained")
 	}
 	if err := os.Remove(src); err != nil {
 		return "", err
@@ -408,15 +446,18 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil { return err }
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if copyErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(dst)
+		if copyErr != nil { return copyErr }
+		if syncErr != nil { return syncErr }
+		return closeErr
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return nil
 }
 
 func uniquePath(p string) string {

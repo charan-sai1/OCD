@@ -1,0 +1,72 @@
+package importer
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+type memorySource struct {
+	files map[string][]byte
+	removed []string
+}
+
+func (s *memorySource) Name() string { return "memory" }
+func (s *memorySource) List() ([]RemoteFile, error) {
+	out := make([]RemoteFile, 0, len(s.files))
+	for name, body := range s.files {
+		out = append(out, RemoteFile{RelPath:name, Size:int64(len(body)), ModTime:time.Date(2025,1,2,0,0,0,0,time.UTC)})
+	}
+	return out, nil
+}
+func (s *memorySource) Open(rel string) (io.ReadCloser, error) {
+	body, ok := s.files[rel]
+	if !ok { return nil, os.ErrNotExist }
+	return io.NopCloser(bytes.NewReader(body)), nil
+}
+func (s *memorySource) Remove(rel string) error {
+	if _, ok := s.files[rel]; !ok { return os.ErrNotExist }
+	s.removed = append(s.removed, rel)
+	delete(s.files, rel)
+	return nil
+}
+
+func TestNameMatchNeverDeletesSource(t *testing.T) {
+	dest := t.TempDir()
+	existing := filepath.Join(dest, "2025", "01", "IMG_0001.jpg")
+	if err := os.MkdirAll(filepath.Dir(existing), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(existing, []byte("AAAA"), 0644); err != nil { t.Fatal(err) }
+
+	src := &memorySource{files:map[string][]byte{"IMG_0001.jpg":[]byte("BBBB")}}
+	idx := &Index{hashes:map[string]string{nameKey("IMG_0001.jpg",4):existing}}
+	res, err := Import(src, Options{DestRoot:dest, DeleteAfterVerify:true, DupCheck:"name", DupAction:"skip", Index:idx})
+	if err != nil { t.Fatal(err) }
+	if len(res.Skipped) != 1 { t.Fatalf("skipped=%d, want 1",len(res.Skipped)) }
+	if len(res.Deleted) != 0 || len(src.removed) != 0 { t.Fatal("name+size match deleted source") }
+	if string(src.files["IMG_0001.jpg"]) != "BBBB" { t.Fatal("source content changed") }
+}
+
+func TestStaleContentIndexDoesNotSkipImport(t *testing.T) {
+	dest := t.TempDir()
+	body := []byte("unique image bytes")
+	sum := sha256.Sum256(body)
+	key := hex.EncodeToString(sum[:])
+	src := &memorySource{files:map[string][]byte{"IMG_0002.jpg":body}}
+	idx := &Index{hashes:map[string]string{key:filepath.Join(dest,"missing.jpg")}}
+	res, err := Import(src, Options{DestRoot:dest, DupCheck:"content", DupAction:"skip", Index:idx})
+	if err != nil { t.Fatal(err) }
+	if len(res.Imported) != 1 { t.Fatalf("imported=%d, want 1",len(res.Imported)) }
+	if len(res.Skipped) != 0 { t.Fatal("stale index entry incorrectly skipped source") }
+	if _, err := os.Stat(res.Imported[0].To); err != nil { t.Fatalf("destination missing: %v",err) }
+}
+
+func TestLoadIndexRejectsCorruptJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(),"index.json")
+	if err := os.WriteFile(path, []byte("{not-json"), 0644); err != nil { t.Fatal(err) }
+	if _, err := LoadIndex(path); err == nil { t.Fatal("expected corrupt index error") }
+}
