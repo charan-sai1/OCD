@@ -18,7 +18,7 @@ type GalleryResponse = {
 export default function PhotosScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { baseUrl } = useConnection();
+  const { baseUrl, mobileToken } = useConnection();
   const [items, setItems] = useState<PhotoItem[]>([]);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
@@ -39,7 +39,7 @@ export default function PhotosScreen() {
         params.set("before", String(cursor.before));
         params.set("befname", cursor.name);
       }
-      const result = await apiGet<GalleryResponse>({ baseUrl }, "/api/photos?" + params.toString());
+      const result = await apiGet<GalleryResponse>({ baseUrl, token: mobileToken }, "/api/photos?" + params.toString());
       setItems(current => reset ? result.items : [...current, ...result.items]);
       setHasMore(result.hasMore);
       setCursor(result.cursor);
@@ -58,7 +58,7 @@ export default function PhotosScreen() {
 
   const renderItem = ({ item }: { item: PhotoItem }) => (
     <Pressable style={styles.tile} onPress={() => router.push({ pathname: "/photo", params: { key: item.key } })}>
-      <Image source={{ uri: thumbnailUrl(baseUrl, item, 420) }} style={styles.image} />
+      <Image source={{ uri: thumbnailUrl(baseUrl, item, 420), headers: mobileToken ? { "X-OCD-Token": mobileToken } : {} }} style={styles.image} />
       {item.kind === "video" ? <View style={styles.play}><Text style={styles.playText}>▶</Text></View> : null}
     </Pressable>
   );
