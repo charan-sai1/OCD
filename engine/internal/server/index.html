@@ -2249,7 +2249,7 @@ $('#dupScan').onclick = async () => {
   $('#dupScan').disabled = true;
   $('#dupCard').classList.add('hidden');
   activity('Scanning for duplicates…');
-  const r = await post('/api/dedupe/scan', { dirs: dupDirs, minSize: 1024 });
+  const r = await post('/api/dedupe/scan', { dirs: dupDirs, minSize: 1024, quarantineDir: $('#quarantinePath').value || '' });
   $('#dupScan').disabled = false;
   if (r.error){ activity(r.error, false); return; }
   lastScan = r;
