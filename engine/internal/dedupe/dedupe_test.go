@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"ocd/internal/hashx"
 )
 
 func write(t *testing.T, path, body string) {
@@ -21,6 +23,13 @@ func exists(path string) bool {
 	return err == nil
 }
 
+func fileHash(t *testing.T, path string) string {
+	t.Helper()
+	h, err := hashx.File(path)
+	if err != nil { t.Fatal(err) }
+	return h
+}
+
 // Duplicates must land directly in the chosen folder, keeping only their own
 // file name - no drive letter, no copy of the original folder structure.
 func TestQuarantineFlattensIntoFolder(t *testing.T) {
@@ -29,10 +38,10 @@ func TestQuarantineFlattensIntoFolder(t *testing.T) {
 	quar := filepath.Join(tmp, "q")
 	keep := filepath.Join(root, "a.jpg")
 	dup := filepath.Join(root, "deep", "deeper", "a.jpg")
-	write(t, keep, "keeper")
+	write(t, keep, "duplicate")
 	write(t, dup, "duplicate")
 
-	groups := []Group{{Hash: "h", Files: []File{
+	groups := []Group{{Hash: fileHash(t, keep), Files: []File{
 		{Path: keep, Root: root, Size: 6},
 		{Path: dup, Root: root, Size: 9},
 	}}}
@@ -73,10 +82,10 @@ func TestQuarantineAboveRootStillMoves(t *testing.T) {
 	root := filepath.Join(tmp, "test")
 	keep := filepath.Join(root, "a.jpg")
 	dup := filepath.Join(root, "sub", "a.jpg")
-	write(t, keep, "keeper")
+	write(t, keep, "duplicate")
 	write(t, dup, "duplicate")
 
-	groups := []Group{{Hash: "h", Files: []File{
+	groups := []Group{{Hash: fileHash(t, keep), Files: []File{
 		{Path: keep, Root: root, Size: 6},
 		{Path: dup, Root: root, Size: 9},
 	}}}
@@ -113,7 +122,7 @@ func TestQuarantineResolvesNameClashes(t *testing.T) {
 		write(t, p, "same bytes")
 	}
 
-	groups := []Group{{Hash: "h", Files: []File{
+	groups := []Group{{Hash: fileHash(t, keep), Files: []File{
 		{Path: keep, Root: root},
 		{Path: one, Root: root},
 		{Path: two, Root: root},
@@ -140,10 +149,10 @@ func TestQuarantineIntoItsOwnFolderIsRefused(t *testing.T) {
 	root := filepath.Join(tmp, "src")
 	keep := filepath.Join(root, "a.jpg")
 	dup := filepath.Join(root, "a (1).jpg")
-	write(t, keep, "keeper")
+	write(t, keep, "duplicate")
 	write(t, dup, "duplicate")
 
-	groups := []Group{{Hash: "h", Files: []File{
+	groups := []Group{{Hash: fileHash(t, keep), Files: []File{
 		{Path: keep, Root: root},
 		{Path: dup, Root: root},
 	}}}
@@ -186,10 +195,10 @@ func TestQuarantineDryRunMatchesReal(t *testing.T) {
 	quar := filepath.Join(tmp, "q")
 	keep := filepath.Join(root, "a.jpg")
 	dup := filepath.Join(root, "sub", "a.jpg")
-	write(t, keep, "keeper")
+	write(t, keep, "duplicate")
 	write(t, dup, "duplicate")
 
-	groups := []Group{{Hash: "h", Files: []File{
+	groups := []Group{{Hash: fileHash(t, keep), Files: []File{
 		{Path: keep, Root: root},
 		{Path: dup, Root: root},
 	}}}
