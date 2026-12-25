@@ -75,8 +75,9 @@ itself, so this is a one-time step.
 
 The other platforms are the same, with the matching file name: `chmod +x` once,
 and on macOS also `xattr -d com.apple.quarantine <file>`.
-There is no Android or iPhone app: the phone opens the same page in its browser
-(the Import view shows a QR code for it).
+The current release is a desktop engine with a browser-based companion interface;
+phones can open that interface over the same Wi-Fi. A native Android/iOS app is
+not included in this repository yet and is a separate product-development item.
 
 **Building from source:**
 
@@ -126,10 +127,12 @@ The UI is a single photo-library app with five views (deep-linkable, e.g.
 
 **Duplicates** — add folders with the browser (drives like `E:` and `F:` are
 offered as one-click chips), hit **Find duplicates**, then **Preview what moves**
-/ **Move to quarantine**. The copies are dropped flat into the quarantine folder
-you pick, so point it at a folder of its own; the result names the folder and an
-example file. Moving clears the scan, so run **Find duplicates** again before a
-second move.
+/ **Move to quarantine**. Quarantine keeps each file's original relative folder
+structure beneath a library-specific folder, so same-named files cannot collide.
+Every move is recorded in `.ocd-quarantine.json` before it happens. The
+**Quarantine history** panel previews and restores files to their original paths;
+restore verifies hashes and never overwrites a different file. Moving clears the
+scan, so run **Find duplicates** again before a second move.
 
 **Setup** — shows which optional helper tools are installed, and how to get them.
 
@@ -146,17 +149,15 @@ folders in a new tab.
    means media already on the drive is skipped — never copied twice.
 3. **Deleting from the phone is opt-in.** The CLI default is copy-only; the wipe
    step happens only with `--delete` or the "wipe" mode in the UI.
-4. **Dedupe quarantines, it does not delete.** Redundant copies are moved
-   **straight into the quarantine folder you pick**, keeping only their own file
-   name — no copy of the original folder structure:
-
-   ```
-   F:\test\sub\a.jpg   moved into D:\quarantine   ->   D:\quarantine\a.jpg
-   ```
-
-   If that name is taken, the usual ` (1)`, ` (2)` suffix is added. Every move is
-   re-checked afterwards (source gone, destination present) before it is counted,
-   so the numbers reported are the bytes that really moved.
+4. **Dedupe quarantines, it does not permanently delete.** Redundant copies are
+   moved into a library-specific folder under quarantine, preserving their
+   relative directory structure. A durable manifest records the original path,
+   destination, content hash, size and basic file metadata. The journal is written
+   before each move, so an interrupted operation can be recovered.
+5. **Restore is verified and non-overwriting.** OCD re-hashes the quarantined
+   copy, writes it back to the original path, verifies the restored bytes, and
+   only then removes the quarantine copy. If a different file now occupies the
+   original path, it is left untouched and the quarantined copy is retained.
 
 ## Command line
 
@@ -167,8 +168,12 @@ ocd dedupe scan --dir E:/ --dir F:/ --min-size 1024 --json report.json
 # Preview what would move (safe)
 ocd dedupe quarantine --report report.json --quarantine D:/quarantine --dry-run
 
-# Actually move the redundant copies
+# Actually move the redundant copies (with a restore journal)
 ocd dedupe quarantine --report report.json --quarantine D:/quarantine
+
+# Preview and restore quarantined files to their original locations
+ocd dedupe restore --quarantine D:/quarantine --dry-run
+ocd dedupe restore --quarantine D:/quarantine
 
 # Import (copy + verify, keep the phone)
 ocd import --source "E:\PHONE\DCIM" --dest "E:/Photos" --data .\engine-data
