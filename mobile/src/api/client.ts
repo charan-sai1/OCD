@@ -47,7 +47,7 @@ export function thumbnailUrl(baseUrl: string, item: PhotoItem, width = 480) {
   return `${baseUrl}/api/t?k=${encodeURIComponent(item.key)}&w=${width}&v=${item.v}`;
 }
 
-export function originalUrl(baseUrl: string, item: PhotoItem) {
+export function originalUrl(baseUrl: string, item: { key: string }) {
   return `${baseUrl}/api/orig?k=${encodeURIComponent(item.key)}`;
 }
 
