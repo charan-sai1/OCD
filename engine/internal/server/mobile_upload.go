@@ -139,8 +139,17 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	baseTarget := filepath.Join(inbox, rel)
-	if err := os.MkdirAll(filepath.Dir(baseTarget), 0o755); err != nil {
+	parent := filepath.Dir(baseTarget)
+	if err := validateInboxParent(inbox, parent); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := validateInboxParent(inbox, parent); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	var target string
@@ -179,6 +188,44 @@ func (s *Server) mobileUpload(w http.ResponseWriter, r *http.Request) {
 		"uploaded": true, "duplicate": false, "assetId": assetID,
 		"relativePath": rel, "storedPath": target, "size": size, "sha256": digest,
 	})
+}
+
+func validateInboxParent(inbox, parent string) error {
+	inboxAbs, err := filepath.Abs(inbox)
+	if err != nil { return err }
+	parentAbs, err := filepath.Abs(parent)
+	if err != nil { return err }
+	rel, err := filepath.Rel(inboxAbs, parentAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("upload destination must stay inside the configured inbox")
+	}
+	inboxReal, err := filepath.EvalSymlinks(inboxAbs)
+	if err != nil { return err }
+	current := inboxAbs
+	if rel != "." {
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if part == "" || part == "." { continue }
+			current = filepath.Join(current, part)
+			info, statErr := os.Lstat(current)
+			if os.IsNotExist(statErr) { continue }
+			if statErr != nil { return statErr }
+			if info.Mode()&os.ModeSymlink != 0 {
+				resolved, resolveErr := filepath.EvalSymlinks(current)
+				if resolveErr != nil { return resolveErr }
+				if !sameOrInside(inboxReal, resolved) {
+					return fmt.Errorf("upload path crosses a symbolic link outside the phone inbox")
+				}
+			} else if !info.IsDir() {
+				return fmt.Errorf("upload path component is not a directory: %s", current)
+			}
+		}
+	}
+	parentReal, err := filepath.EvalSymlinks(parentAbs)
+	if err != nil { return err }
+	if !sameOrInside(inboxReal, parentReal) {
+		return fmt.Errorf("upload destination resolves outside the configured inbox")
+	}
+	return nil
 }
 
 func safeMobileRelativePath(raw string) (string, error) {
