@@ -352,8 +352,10 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 				continue
 			}
 			now := time.Now().UTC()
+			originalRoot := f.Root
+			if originalRoot == "" { originalRoot = filepath.Dir(f.Path) }
 			entryIndex, journalErr := addManifestEntry(manifest, ManifestEntry{
-				Root: f.Root, From: f.Path, To: dest, SHA256: g.Hash, Size: info.Size(),
+				Root: originalRoot, From: f.Path, To: dest, SHA256: g.Hash, Size: info.Size(),
 				Mode: uint32(info.Mode().Perm()), ModTime: info.ModTime(),
 				Status: "pending", CreatedAt: now, UpdatedAt: now,
 			})
