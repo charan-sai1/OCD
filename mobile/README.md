@@ -29,8 +29,8 @@ npx expo run:ios
 
 Start OCD Manager on the computer and open **Settings** in the mobile app. Enter the computer's LAN address, such as `http://192.168.1.20:8090`. Keep both devices on the same trusted Wi-Fi network.
 
-The mobile app does not use a cloud relay. The current screens connect to the desktop gallery, saved libraries, phone inbox workflow and quarantine restore API.
+The mobile app does not use a cloud relay. The current screens connect to the desktop gallery, saved libraries, phone inbox workflow and quarantine restore API. On Android and iOS, choose an external folder in **Devices** to copy selected camera-roll items directly to a USB drive or another folder exposed by the system file picker. Direct copies and computer uploads are SHA-256 verified; originals on the phone are not deleted.
 
 ## Integration status
 
-This is the native app foundation. Native camera-roll upload, resumable transfer queue, Android USB/SAF direct-drive support, richer media viewer, pinch-density controls, storage breakdown and full settings persistence are still being implemented. Do not treat the mobile app as a finished backup client yet.
+This is the native app foundation. Byte-range resumable transfers, duplicate-aware folder reconciliation on external drives, pinch-density controls, a full storage breakdown, and additional platform-specific file-provider testing are still being implemented. The upload queue persists selected assets and safely retries completed or interrupted file transfers; it currently restarts an interrupted individual file from the beginning. Do not treat the mobile app as a finished backup client yet.
