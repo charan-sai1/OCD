@@ -21,13 +21,13 @@ export default function PhotoViewerScreen() {
   const [item, setItem] = useState<PhotoDetail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const videoSource = baseUrl && key && item?.kind === "video" ? originalUrl(baseUrl, { key }) : null;
+  const videoSource = baseUrl && key && item?.kind === "video" ? { uri: originalUrl(baseUrl, { key }), headers: mobileToken ? { "X-OCD-Token": mobileToken } : {} } : null;
   const player = useVideoPlayer(videoSource, player => { player.loop = false; });
 
   useEffect(() => {
     if (!baseUrl || !key) return;
     let active = true;
-    apiGet<{ item: PhotoDetail }>({ baseUrl }, "/api/item?k=" + encodeURIComponent(key))
+    apiGet<{ item: PhotoDetail }>({ baseUrl, token: mobileToken }, "/api/item?k=" + encodeURIComponent(key))
       .then(result => { if (active) setItem(result.item); })
       .catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not open this item."); });
     return () => { active = false; };
@@ -53,7 +53,7 @@ export default function PhotoViewerScreen() {
       {item?.kind === "video" && baseUrl ? (
         <VideoView player={player} style={styles.video} nativeControls fullscreenOptions={{ enable: true }} contentFit="contain" />
       ) : item && baseUrl ? (
-        <Image source={{ uri: thumbnailUrl(baseUrl, item, 1800) }} resizeMode="contain" style={[styles.photo, { backgroundColor: theme.surfaceAlt }]} />
+        <Image source={{ uri: thumbnailUrl(baseUrl, item, 1800), headers: mobileToken ? { "X-OCD-Token": mobileToken } : {} }} resizeMode="contain" style={[styles.photo, { backgroundColor: theme.surfaceAlt }]} />
       ) : null}
       {item ? <Panel>
         <View style={styles.row}>
