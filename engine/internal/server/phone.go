@@ -26,8 +26,9 @@ import (
 // phoneSettings is what the user chose, kept next to the saved libraries.
 type phoneSettings struct {
 	Inbox string `json:"inbox"`
-	Dest  string `json:"dest"`
-	Watch bool   `json:"watch"`
+	Dest       string `json:"dest"`
+	Watch      bool   `json:"watch"`
+	Quarantine string `json:"quarantine"`
 }
 
 // phoneImport is the last run, remembered so that the answer to "is the phone
@@ -92,6 +93,15 @@ func (st *phoneStore) update(inbox, dest *string, watch *bool) phoneSettings {
 	if watch != nil {
 		st.set.Watch = *watch
 	}
+	next := st.set
+	st.mu.Unlock()
+	_ = st.save()
+	return next
+}
+
+func (st *phoneStore) setQuarantine(path string) phoneSettings {
+	st.mu.Lock()
+	st.set.Quarantine = filepath.Clean(path)
 	next := st.set
 	st.mu.Unlock()
 	_ = st.save()
@@ -239,6 +249,7 @@ func (s *Server) phoneState() map[string]any {
 		"inbox":       set.Inbox,
 		"dest":        set.Dest,
 		"watch":       set.Watch,
+		"quarantine":  set.Quarantine,
 		"ready":       found.Ready,
 		"count":       found.Count,
 		"bytes":       found.Bytes,
