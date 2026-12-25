@@ -27,7 +27,7 @@ export default function BackupsScreen() {
     try { setState(await apiGet<PhoneState>({ baseUrl, token: mobileToken }, "/api/phone")); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load backup status."); }
     finally { setBusy(false); }
-  }, [baseUrl]);
+  }, [baseUrl, mobileToken]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
