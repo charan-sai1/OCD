@@ -9,7 +9,8 @@ import { useConnection } from "../src/state/ConnectionProvider";
 import { useTheme } from "../src/theme";
 
 type PhoneAsset = MediaLibrary.Asset;
-const QUEUE_KEY = "ocd.mobile.pendingAssetIds";
+const QUEUE_KEY = "ocd.mobile.pendingAssets.v1";
+const MAX_QUEUE = 1000;
 
 export default function SelectMediaScreen() {
   const router = useRouter();
@@ -82,14 +83,24 @@ export default function SelectMediaScreen() {
     const active = !!selected[asset.id];
     setSelected(current => ({ ...current, [asset.id]: !active }));
     if (active) setQueueAssets(current => current.filter(item => item.id !== asset.id));
-    else setQueueAssets(current => current.some(item => item.id === asset.id) ? current : [...current, asset]);
+    else setQueueAssets(current => {
+      if (current.length >= MAX_QUEUE) {
+        setError("Backup in batches of up to " + MAX_QUEUE.toLocaleString() + " items. Complete this batch before selecting more.");
+        return current;
+      }
+      return current.some(item => item.id === asset.id) ? current : [...current, asset];
+    });
   };
 
   const selectLoaded = () => {
-    setSelected(current => ({ ...current, ...Object.fromEntries(assets.map(asset => [asset.id, true])) }));
     setQueueAssets(current => {
       const byId = new Map(current.map(asset => [asset.id, asset]));
       for (const asset of assets) byId.set(asset.id, asset);
+      if (byId.size > MAX_QUEUE) {
+        setError("Select up to " + MAX_QUEUE.toLocaleString() + " items per batch. Finish the current batch first.");
+        return current;
+      }
+      setSelected(currentSelected => ({ ...currentSelected, ...Object.fromEntries(assets.map(asset => [asset.id, true])) }));
       return [...byId.values()];
     });
   };
@@ -189,7 +200,7 @@ export default function SelectMediaScreen() {
   };
 
   return (
-    <Screen title="Choose media" subtitle="Select photos and videos to copy to your computer. Originals on this phone are never deleted.">
+    <Screen title="Choose media" subtitle="Select photos and videos in batches of up to 1,000. Originals on this phone are never deleted.">
       {!baseUrl && !directDriveUri ? <EmptyState title="Choose a destination" detail="Connect your computer in Settings or select an external drive in Devices." /> : null}
       <Panel>
         <View style={styles.summary}>
