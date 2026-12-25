@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { apiGet, apiPost, formatBytes } from "../../src/api/client";
 import { EmptyState, Label, Panel, Screen } from "../../src/components/Screen";
@@ -12,6 +13,7 @@ type PhoneState = {
 };
 
 export default function BackupsScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const { baseUrl } = useConnection();
   const [state, setState] = useState<PhoneState | null>(null);
@@ -58,7 +60,10 @@ export default function BackupsScreen() {
         </Panel>
         <Panel>
           <Label>Backup actions</Label>
-          <Text style={[styles.note, { color: theme.muted }]}>This connects to the desktop inbox workflow. Native phone-to-computer upload and direct USB-drive backup are being integrated separately; this screen does not delete anything from your phone.</Text>
+          <Pressable onPress={() => router.push("/select-media")} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
+            <Text style={{ color: theme.text, fontWeight: "700" }}>Choose photos from this phone</Text>
+          </Pressable>
+          <Text style={[styles.note, { color: theme.muted }]}>Selected phone media is copied to the computer inbox over your local network. After uploads finish, run the verified import below. OCD never deletes originals from your phone.</Text>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(true)} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}><Text style={{ color: theme.text, fontWeight: "700" }}>Preview backup</Text></Pressable>
           <Pressable disabled={busy || !state.ready || !state.destReady} onPress={() => runImport(false)} style={[styles.button, { backgroundColor: theme.text }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Back up inbox</Text></Pressable>
         </Panel>
