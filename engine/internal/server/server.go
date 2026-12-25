@@ -121,6 +121,7 @@ func (s *Server) Handler() http.Handler {
 		s.phoneGet(w, r)
 	})
 	mux.HandleFunc("/api/phone/import", s.phoneImportRun)
+	mux.HandleFunc("/api/mobile/upload", s.mobileUpload)
 	mux.HandleFunc("/api/net", s.netInfo)
 	mux.HandleFunc("/api/version", s.versionInfo)
 	mux.HandleFunc("/api/update/check", s.updateCheck)
