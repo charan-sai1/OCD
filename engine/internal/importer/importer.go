@@ -193,7 +193,7 @@ func Import(src Source, opts Options) (Result, error) {
 				return
 			}
 			if opts.DeleteAfterVerify {
-				if err := src.Remove(f.RelPath); err != nil {
+				if err := removeVerifiedSource(src, f.RelPath, hash); err != nil {
 					res.Errors = append(res.Errors, fmt.Sprintf("delete %s: %v", f.RelPath, err))
 				} else {
 					res.Deleted = append(res.Deleted, f.RelPath)
@@ -272,7 +272,7 @@ func Import(src Source, opts Options) (Result, error) {
 
 		// 5) Only now, verified, wipe the original from the phone.
 		if opts.DeleteAfterVerify {
-			if err := src.Remove(f.RelPath); err != nil {
+			if err := removeVerifiedSource(src, f.RelPath, h); err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("delete %s: %v", f.RelPath, err))
 			} else {
 				res.Deleted = append(res.Deleted, f.RelPath)
@@ -285,6 +285,25 @@ func Import(src Source, opts Options) (Result, error) {
 	}
 	emit(Progress{Phase: "done", Done: len(res.Imported)})
 	return res, nil
+}
+
+// removeVerifiedSource re-reads the source immediately before deletion. The
+// destination hash alone cannot protect a source that changed after it was copied.
+func removeVerifiedSource(src Source, rel, expected string) error {
+	if expected == "" {
+		return fmt.Errorf("refusing to delete %s without a verified content hash", rel)
+	}
+	rc, err := src.Open(rel)
+	if err != nil { return err }
+	h := sha256.New()
+	_, readErr := io.Copy(h, rc)
+	closeErr := rc.Close()
+	if readErr != nil { return readErr }
+	if closeErr != nil { return closeErr }
+	if hex.EncodeToString(h.Sum(nil)) != expected {
+		return fmt.Errorf("source %s changed after verification; original retained", rel)
+	}
+	return src.Remove(rel)
 }
 
 func streamToFile(src Source, rel, dst string) (string, error) {
