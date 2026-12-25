@@ -34,7 +34,7 @@ export default function SpaceScreen() {
       else setHistory({ entries: [], manifestPath: "" });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load space information."); }
     finally { setBusy(false); }
-  }, [baseUrl, dir]);
+  }, [baseUrl, dir, mobileToken]);
 
   useEffect(() => { void load(); }, [load]);
 
