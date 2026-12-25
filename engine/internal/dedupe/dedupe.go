@@ -120,6 +120,9 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 			if d.Name() == manifestFileName || strings.HasPrefix(d.Name(), ".ocd-manifest-") {
 				return nil
 			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
 			info, err := d.Info()
 			if err != nil {
 				return err
