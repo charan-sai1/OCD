@@ -829,7 +829,10 @@
         <button class="btn primary" id="pairingReveal">Reveal mobile pairing token</button>
         <div id="pairingTokenWrap" hidden style="margin-top:12px">
           <div class="code" id="pairingToken" style="word-break:break-all;user-select:all"></div>
-          <button class="btn ghost" id="pairingCopy" style="margin-top:8px">Copy token</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button class="btn ghost" id="pairingCopy">Copy token</button>
+            <button class="btn ghost" id="pairingRotate">Rotate token</button>
+          </div>
         </div>
         <div class="msg" id="pairingHint"></div>
       </div>
@@ -2395,6 +2398,18 @@ $('#pairingReveal').onclick = async () => {
     $('#pairingHint').textContent = 'Paste this token into Settings on your phone. Keep it private.';
   } catch (e) {
     $('#pairingHint').textContent = e.message || 'Open OCD at http://127.0.0.1 on this computer to reveal the token.';
+  }
+};
+$('#pairingRotate').onclick = async () => {
+  if (!confirm('Rotate the mobile pairing token? All previously paired phones will lose API access until you update their token.')) return;
+  $('#pairingHint').textContent = 'Rotating token…';
+  try {
+    const result = await post('/api/mobile/pairing/rotate', {});
+    if (!result.token) throw new Error(result.error || 'Token rotation failed.');
+    $('#pairingToken').textContent = result.token;
+    $('#pairingHint').textContent = 'Token rotated. Update the token in Settings on every phone that should remain paired.';
+  } catch (e) {
+    $('#pairingHint').textContent = e.message || 'Could not rotate token.';
   }
 };
 $('#pairingCopy').onclick = async () => {
