@@ -78,8 +78,10 @@ and on macOS also `xattr -d com.apple.quarantine <file>`.
 The desktop engine includes a browser interface, and a native Expo companion is
 being built in `mobile/`. The mobile app now has the five product areas (Photos,
 Devices, Backups, Space and Settings), local-network gallery browsing, video
-playback, favorites, phone-to-computer uploads, and verified copies to a
-user-selected external folder. It is still under active development; see
+playback, favorites, phone-to-computer uploads, and verified direct copies to
+Android-selected external folders. iPhone currently uses the computer backup
+workflow; direct external-folder selection needs a native iOS module. It is still
+under active development; see
 [`mobile/README.md`](mobile/README.md) for the current integration status.
 
 **Building from source:**
