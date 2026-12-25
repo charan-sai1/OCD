@@ -118,7 +118,7 @@ func (i *Index) BuildNameKeys(roots []string, progress func(done int, msg string
 				return err
 			}
 			if d.IsDir() {
-				if d.Name() == ".ocd-incoming" {
+				if d.Name() == ".ocd-incoming" || d.Name() == ".ocd-mobile-incoming" {
 					return filepath.SkipDir
 				}
 				return nil
