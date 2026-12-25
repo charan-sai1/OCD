@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { apiGet } from "../../src/api/client";
 import { Label, Panel, Screen } from "../../src/components/Screen";
@@ -7,8 +7,11 @@ import { useTheme } from "../../src/theme";
 
 export default function SettingsScreen() {
   const theme = useTheme();
-  const { baseUrl, setBaseUrl } = useConnection();
+  const { baseUrl, setBaseUrl, quarantineDir, setQuarantineDir } = useConnection();
   const [draft, setDraft] = useState(baseUrl);
+  const [quarantineDraft, setQuarantineDraft] = useState(quarantineDir);
+  useEffect(() => { setDraft(baseUrl); }, [baseUrl]);
+  useEffect(() => { setQuarantineDraft(quarantineDir); }, [quarantineDir]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -47,6 +50,21 @@ export default function SettingsScreen() {
         {busy ? <ActivityIndicator color={theme.text} /> : null}
         {status ? <Text style={{ color: status.startsWith("Connected") ? theme.success : theme.muted, fontSize: 12 }}>{status}</Text> : null}
         {baseUrl ? <Text style={{ color: theme.muted, fontSize: 11 }}>Current: {baseUrl}</Text> : null}
+      </Panel>
+      <Panel>
+        <Label>Quarantine folder</Label>
+        <TextInput
+          value={quarantineDraft}
+          onChangeText={setQuarantineDraft}
+          placeholder="Enter the computer folder used for duplicate quarantine"
+          placeholderTextColor={theme.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={[styles.input, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, color: theme.text }]}
+        />
+        <Pressable onPress={() => setQuarantineDir(quarantineDraft).then(() => setStatus("Quarantine location saved on this device."))} style={[styles.button, { backgroundColor: theme.surfaceAlt }]}>
+          <Text style={{ color: theme.text, fontWeight: "700" }}>Save quarantine location</Text>
+        </Pressable>
       </Panel>
       <Panel>
         <Label>Privacy</Label>
