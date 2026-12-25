@@ -10,7 +10,7 @@ type DevicesResponse = { android?: string[]; ios?: string[]; android_error?: str
 
 export default function DevicesScreen() {
   const theme = useTheme();
-  const { baseUrl, directDriveUri, setDirectDriveUri } = useConnection();
+  const { baseUrl, mobileToken, directDriveUri, setDirectDriveUri } = useConnection();
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [devices, setDevices] = useState<DevicesResponse>({});
   const [busy, setBusy] = useState(false);
@@ -32,8 +32,8 @@ export default function DevicesScreen() {
     setError("");
     try {
       const [libs, connected] = await Promise.all([
-        apiGet<{ items: Library[] }>({ baseUrl }, "/api/libraries"),
-        apiGet<DevicesResponse>({ baseUrl }, "/api/import/devices")
+        apiGet<{ items: Library[] }>({ baseUrl, token: mobileToken }, "/api/libraries"),
+        apiGet<DevicesResponse>({ baseUrl, token: mobileToken }, "/api/import/devices")
       ]);
       setLibraries(libs.items ?? []);
       setDevices(connected);
