@@ -29,8 +29,9 @@ export async function apiGet<T>(ctx: ApiContext, path: string): Promise<T> {
   const response = await fetch(ctx.baseUrl + path, {
     headers: ctx.token ? { "X-OCD-Token": ctx.token } : {}
   });
-  if (!response.ok) throw new Error(`OCD returned ${response.status}`);
-  return response.json() as Promise<T>;
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error ?? `OCD returned ${response.status}`);
+  return payload as T;
 }
 
 export async function apiPost<T>(ctx: ApiContext, path: string, body: unknown): Promise<T> {
