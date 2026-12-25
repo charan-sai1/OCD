@@ -807,6 +807,10 @@ func atoiSafe(s string) int {
 	return n
 }
 
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
 // Resolve turns a library id and relative path into an absolute path, refusing
 // anything that tries to escape the library root. A key arriving from a client
 // is untrusted, so this is the gate that keeps browsing inside the folders the
@@ -815,7 +819,14 @@ func Resolve(root, rel string) (string, error) {
 	if root == "" || rel == "" {
 		return "", fmt.Errorf("missing path")
 	}
-	clean := filepath.Clean(filepath.FromSlash(rel))
+	// Treat both slash styles as separators regardless of the host OS. Keys
+	// can arrive from clients running on another platform, so checking only
+	// filepath.IsAbs/VolumeName on the current OS is not sufficient.
+	normal := strings.ReplaceAll(rel, "\\", "/")
+	if strings.HasPrefix(normal, "/") || (len(normal) >= 2 && isASCIILetter(normal[0]) && normal[1] == ':') {
+		return "", fmt.Errorf("path outside the library")
+	}
+	clean := filepath.Clean(filepath.FromSlash(normal))
 	sep := string(filepath.Separator)
 	switch {
 	case clean == "." || clean == "..":
@@ -823,10 +834,8 @@ func Resolve(root, rel string) (string, error) {
 	case filepath.IsAbs(clean):
 		return "", fmt.Errorf("path outside the library")
 	case filepath.VolumeName(clean) != "":
-		// A drive-qualified relative path such as "C:photo.jpg".
 		return "", fmt.Errorf("path outside the library")
 	case strings.HasPrefix(clean, sep):
-		// A rooted-without-a-volume path such as "\photo.jpg".
 		return "", fmt.Errorf("path outside the library")
 	case strings.HasPrefix(clean, ".."+sep):
 		return "", fmt.Errorf("path outside the library")
