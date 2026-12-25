@@ -110,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/photofield/rescan", s.pfRescan)
 	mux.HandleFunc("/api/dedupe/scan", s.dedupeScan)
 	mux.HandleFunc("/api/dedupe/quarantine", s.dedupeQuarantine)
+	mux.HandleFunc("/api/dedupe/restore", s.dedupeRestore)
 	mux.HandleFunc("/api/import/devices", s.importDevices)
 	mux.HandleFunc("/api/import/run", s.importRun)
 	mux.HandleFunc("/api/phone", func(w http.ResponseWriter, r *http.Request) {
