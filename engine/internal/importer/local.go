@@ -21,6 +21,12 @@ func (s *LocalSource) List() ([]RemoteFile, error) {
 			return err
 		}
 		if d.IsDir() {
+			if d.Name() == ".ocd-mobile-incoming" || d.Name() == ".ocd-incoming" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		info, ierr := d.Info()
