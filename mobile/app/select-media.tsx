@@ -17,6 +17,7 @@ export default function SelectMediaScreen() {
   const { baseUrl, directDriveUri } = useConnection();
   const [assets, setAssets] = useState<PhoneAsset[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [queueReady, setQueueReady] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
   const [hasMore, setHasMore] = useState(false);
   const [permission, setPermission] = useState(false);
@@ -55,17 +56,19 @@ export default function SelectMediaScreen() {
 
   useEffect(() => {
     AsyncStorage.getItem(QUEUE_KEY).then(raw => {
-      if (!raw) return;
-      const ids = JSON.parse(raw) as string[];
-      setSelected(Object.fromEntries(ids.map(id => [id, true])));
-    }).catch(() => undefined);
+      if (raw) {
+        const ids = JSON.parse(raw) as string[];
+        setSelected(Object.fromEntries(ids.map(id => [id, true])));
+      }
+    }).catch(() => undefined).finally(() => setQueueReady(true));
     void load(true);
   }, []);
 
   useEffect(() => {
+    if (!queueReady) return;
     const ids = Object.keys(selected).filter(id => selected[id]);
     void AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(ids));
-  }, [selected]);
+  }, [selected, queueReady]);
 
   const toggle = (id: string) => setSelected(current => ({ ...current, [id]: !current[id] }));
 
