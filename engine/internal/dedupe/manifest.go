@@ -222,3 +222,15 @@ func Restore(quarantineDir string, dryRun bool) (RestoreResult, error) {
 	}
 	return out, nil
 }
+
+
+// ListQuarantine returns the durable journal entries for a quarantine folder.
+func ListQuarantine(quarantineDir string) ([]ManifestEntry, error) {
+	manifestMu.Lock()
+	defer manifestMu.Unlock()
+	m, err := readManifest(manifestPath(quarantineDir))
+	if err != nil { return nil, err }
+	out := make([]ManifestEntry, len(m.Entries))
+	copy(out, m.Entries)
+	return out, nil
+}
