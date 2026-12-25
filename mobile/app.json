@@ -23,20 +23,28 @@
           "supportsOpeningDocumentsInPlace": true,
           "enableFileSharing": true
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "life.ocd.manager"
+      "bundleIdentifier": "life.ocd.manager",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "OCD connects directly to your computer and your own storage over your local network.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "package": "life.ocd.manager",
       "adaptiveIcon": {
         "backgroundColor": "#F4F4F2"
-      }
+      },
+      "usesCleartextTraffic": true
     }
   }
 }
