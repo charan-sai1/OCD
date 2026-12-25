@@ -10,8 +10,7 @@ type History = { entries: Entry[]; manifestPath: string };
 
 export default function SpaceScreen() {
   const theme = useTheme();
-  const { baseUrl } = useConnection();
-  const [dir, setDir] = useState("");
+  const { baseUrl, quarantineDir: dir } = useConnection();
   const [history, setHistory] = useState<History | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -21,14 +20,11 @@ export default function SpaceScreen() {
     if (!baseUrl) return;
     setBusy(true); setError("");
     try {
-      const phone = await apiGet<{ dest?: string }>({ baseUrl }, "/api/phone");
-      const quarantineDir = phone.dest ? phone.dest.replace(/[\\/]+$/, "") + "/.ocd-quarantine" : "";
-      setDir(quarantineDir);
-      if (quarantineDir) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(quarantineDir)));
+      if (dir) setHistory(await apiGet<History>({ baseUrl }, "/api/dedupe/restore?dir=" + encodeURIComponent(dir)));
       else setHistory({ entries: [], manifestPath: "" });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load space information."); }
     finally { setBusy(false); }
-  }, [baseUrl]);
+  }, [baseUrl, dir]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -54,12 +50,12 @@ export default function SpaceScreen() {
 
   return (
     <Screen title="Space" subtitle="Understand what occupies your libraries and recover files from quarantine.">
-      {!baseUrl ? <EmptyState title="Connect your computer" detail="Connect to your OCD desktop in Settings to inspect quarantine history." /> : null}
+      {!baseUrl ? <EmptyState title="Connect your computer" detail="Connect to your OCD desktop and set your quarantine folder in Settings." /> : null}
       <Panel>
         <Label>Quarantine</Label>
         <Text style={[styles.big, { color: theme.text }]}>{active.length.toLocaleString()} recoverable files</Text>
         <Text style={{ color: theme.muted, fontSize: 13 }}>{formatBytes(total)} currently stored in quarantine.</Text>
-        <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={2}>{dir || "Quarantine folder not configured"}</Text>
+        <Text style={{ color: theme.muted, fontSize: 11 }} numberOfLines={2}>{dir || "Set the quarantine folder in Settings"}</Text>
         <Pressable disabled={busy || active.length === 0} onPress={restore} style={[styles.button, { backgroundColor: theme.text, opacity: active.length ? 1 : 0.4 }]}><Text style={{ color: theme.background, fontWeight: "700" }}>Restore quarantined files</Text></Pressable>
       </Panel>
       <Panel>
