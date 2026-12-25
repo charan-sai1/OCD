@@ -155,6 +155,7 @@ func countInbox(box string) inboxWatch {
 	walkErr := filepath.WalkDir(box, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
 		if d.IsDir() {
 			if p != box && phoneSkipFolder(d.Name()) {
 				return filepath.SkipDir
