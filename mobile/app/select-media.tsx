@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as MediaLibrary from "expo-media-library/legacy";
-import { File, UploadType } from "expo-file-system";
+import { Directory, File, UploadType } from "expo-file-system";
 import { Screen, Panel, Label, EmptyState } from "../src/components/Screen";
 import { useConnection } from "../src/state/ConnectionProvider";
 import { useTheme } from "../src/theme";
@@ -12,7 +12,7 @@ type PhoneAsset = MediaLibrary.Asset;
 export default function SelectMediaScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { baseUrl } = useConnection();
+  const { baseUrl, directDriveUri } = useConnection();
   const [assets, setAssets] = useState<PhoneAsset[]>([]);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [cursor, setCursor] = useState<string | undefined>();
@@ -90,9 +90,61 @@ export default function SelectMediaScreen() {
     } finally { setBusy(false); }
   };
 
+  const copyToDrive = async () => {
+    if (!directDriveUri || selectedAssets.length === 0 || busy) return;
+    setBusy(true); setError(""); setUploaded(0);
+    let complete = 0;
+    let duplicates = 0;
+    try {
+      const root = new Directory(directDriveUri);
+      const backupDir = root.createDirectory("OCD Manager");
+      backupDir.create({ idempotent: true, intermediates: true });
+      for (const asset of selectedAssets) {
+        setProgress("Verifying " + asset.filename);
+        const info = await MediaLibrary.getAssetInfoAsync(asset);
+        const localUri = (info as { localUri?: string; uri?: string }).localUri || (info as { uri?: string }).uri;
+        if (!localUri) throw new Error("The original file for " + asset.filename + " is not available on this device.");
+        const source = new File(localUri);
+        const sourceHash = await source.digest("SHA-256");
+        const ext = asset.filename.includes(".") ? "." + asset.filename.split(".").pop() : "";
+        const stem = ext ? asset.filename.slice(0, -ext.length) : asset.filename;
+        let finished = false;
+        for (let suffix = 0; suffix < 1000; suffix++) {
+          const name = suffix === 0 ? asset.filename : stem + " (" + suffix + ")" + ext;
+          const destination = new File(backupDir, name);
+          if (destination.exists) {
+            const existingHash = await destination.digest("SHA-256");
+            if (existingHash === sourceHash) {
+              duplicates += 1;
+              finished = true;
+              break;
+            }
+            continue;
+          }
+          await source.copy(destination);
+          const copiedHash = await destination.digest("SHA-256");
+          if (copiedHash !== sourceHash) {
+            destination.delete();
+            throw new Error(name + " failed SHA-256 verification. The phone original was kept.");
+          }
+          complete += 1;
+          setUploaded(complete);
+          finished = true;
+          break;
+        }
+        if (!finished) throw new Error("Could not find a free file name for " + asset.filename);
+        setProgress("Copied " + (complete + duplicates) + " of " + selectedAssets.length + " · " + asset.filename);
+      }
+      setSelected({});
+      setProgress("Verified " + complete + " copied file(s); " + duplicates + " identical file(s) were already present.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "External-drive copy stopped. Phone originals are unchanged; retrying is safe.");
+    } finally { setBusy(false); }
+  };
+
   return (
     <Screen title="Choose media" subtitle="Select photos and videos to copy to your computer. Originals on this phone are never deleted.">
-      {!baseUrl ? <EmptyState title="Connect your computer first" detail="Save your computer's local address in Settings before uploading." /> : null}
+      {!baseUrl && !directDriveUri ? <EmptyState title="Choose a destination" detail="Connect your computer in Settings or select an external drive in Devices." /> : null}
       <Panel>
         <View style={styles.summary}>
           <View>
@@ -104,8 +156,12 @@ export default function SelectMediaScreen() {
           </Pressable>
         </View>
         <Pressable onPress={upload} disabled={!baseUrl || selectedAssets.length === 0 || busy} style={[styles.upload, { backgroundColor: theme.text, opacity: selectedAssets.length && baseUrl ? 1 : 0.4 }]}>
-          <Text style={{ color: theme.background, fontWeight: "700" }}>{busy ? "Working…" : "Copy selected to computer"}</Text>
+          <Text style={{ color: theme.background, fontWeight: "700" }}>Copy selected to computer</Text>
         </Pressable>
+        <Pressable onPress={copyToDrive} disabled={!directDriveUri || selectedAssets.length === 0 || busy} style={[styles.upload, { backgroundColor: theme.surfaceAlt, opacity: selectedAssets.length && directDriveUri ? 1 : 0.4 }]}>
+          <Text style={{ color: theme.text, fontWeight: "700" }}>Copy selected to USB / external drive</Text>
+        </Pressable>
+        {!directDriveUri ? <Text style={{ color: theme.muted, fontSize: 11 }}>Choose an external folder in Devices to enable direct backup.</Text> : null}
         {progress ? <Text style={{ color: theme.muted, fontSize: 12 }}>{progress}</Text> : null}
         {uploaded > 0 ? <Text style={{ color: theme.success, fontSize: 12 }}>{uploaded} file(s) uploaded in this session.</Text> : null}
         {error ? <Text style={{ color: theme.danger, fontSize: 12 }}>{error}</Text> : null}
