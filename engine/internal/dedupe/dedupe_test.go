@@ -268,3 +268,24 @@ func TestScanExcludesConfiguredQuarantineFolder(t *testing.T) {
 	if len(res.Groups) != 1 { t.Fatalf("groups=%d, want 1", len(res.Groups)) }
 	if len(res.Groups[0].Files) != 2 { t.Fatalf("group contains %d files, quarantine folder was not excluded", len(res.Groups[0].Files)) }
 }
+
+
+func TestMoveFileNeverOverwritesExistingDestination(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "source.jpg")
+	dst := filepath.Join(root, "quarantine", "source.jpg")
+	write(t, src, "original source bytes")
+	write(t, dst, "existing quarantine bytes")
+	hash := fileHash(t, src)
+
+	moved, err := moveFile(src, dst, hash)
+	if err != nil { t.Fatal(err) }
+	if moved == dst { t.Fatal("move reused an occupied destination") }
+	existing, err := os.ReadFile(dst)
+	if err != nil { t.Fatal(err) }
+	if string(existing) != "existing quarantine bytes" { t.Fatal("existing quarantine file was overwritten") }
+	relocated, err := os.ReadFile(moved)
+	if err != nil { t.Fatal(err) }
+	if string(relocated) != "original source bytes" { t.Fatal("source content changed during move") }
+	if exists(src) { t.Fatal("source still exists after successful move") }
+}
