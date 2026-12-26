@@ -213,7 +213,7 @@ func Import(src Source, opts Options) (Result, error) {
 		// Fast path: in "name" mode we can spot duplicates from the listing
 		// alone, without reading the file at all.
 		if opts.DupAction == "skip" && opts.DupCheck == "name" && opts.Index != nil {
-			if opts.Index.HasVerified(nameKey(f.RelPath, f.Size), "name") {
+			if opts.Index.HasVerified(nameKey(f.RelPath, f.Size), "name", opts.DestRoot) {
 				skipDuplicate("", false)
 				continue
 			}
@@ -266,7 +266,7 @@ func Import(src Source, opts Options) (Result, error) {
 			}
 			key = nameKey(f.RelPath, n)
 		}
-		if opts.DupAction == "skip" && opts.Index != nil && opts.Index.HasVerified(key, opts.DupCheck) {
+		if opts.DupAction == "skip" && opts.Index != nil && opts.Index.HasVerified(key, opts.DupCheck, opts.DestRoot) {
 			_ = os.Remove(tmp)
 			skipDuplicate(h, opts.DupCheck != "name")
 			continue
