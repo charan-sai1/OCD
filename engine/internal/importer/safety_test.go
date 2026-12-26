@@ -201,3 +201,23 @@ func TestContentIndexCannotSkipFromOutsideSelectedDestination(t *testing.T) {
 		t.Fatalf("an index entry outside the selected destination must not skip the import: %+v", res)
 	}
 }
+
+
+func TestLoadOrBuildPreservesAndRebuildsCorruptIndex(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "destination")
+	if err := os.MkdirAll(root, 0755); err != nil { t.Fatal(err) }
+	body := []byte("known destination file")
+	if err := os.WriteFile(filepath.Join(root, "known.jpg"), body, 0644); err != nil { t.Fatal(err) }
+	indexPath := filepath.Join(base, "content-index.json")
+	if err := os.WriteFile(indexPath, []byte("{corrupt json"), 0644); err != nil { t.Fatal(err) }
+
+	idx, err := LoadOrBuildIndex(indexPath, []string{root}, nil)
+	if err != nil { t.Fatal(err) }
+	sum := sha256.Sum256(body)
+	key := hex.EncodeToString(sum[:])
+	if !idx.HasVerified(key, "content", root) { t.Fatal("rebuilt index does not contain the destination file") }
+	backups, err := filepath.Glob(indexPath + ".corrupt-*")
+	if err != nil { t.Fatal(err) }
+	if len(backups) != 1 { t.Fatalf("preserved corrupt index copies=%d, want 1", len(backups)) }
+}
