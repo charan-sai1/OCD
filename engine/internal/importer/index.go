@@ -154,15 +154,20 @@ func (i *Index) BuildNameKeys(roots []string, progress func(done int, msg string
 // Save writes the index to disk.
 func (i *Index) Save() error {
 	i.mu.RLock()
-	defer i.mu.RUnlock()
 	b, err := json.Marshal(i.hashes)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(i.path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(i.path, b, 0o644)
+	i.mu.RUnlock()
+	if err != nil { return err }
+	dir := filepath.Dir(i.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil { return err }
+	f, err := os.CreateTemp(dir, ".ocd-index-*.tmp")
+	if err != nil { return err }
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.Write(b); err != nil { _ = f.Close(); return err }
+	if err := f.Sync(); err != nil { _ = f.Close(); return err }
+	if err := f.Close(); err != nil { return err }
+	if err := os.Chmod(tmp, 0o600); err != nil { return err }
+	return os.Rename(tmp, i.path)
 }
 
 // Build seeds the index by hashing every file under the given roots.
