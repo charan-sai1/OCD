@@ -466,6 +466,12 @@ func (ix *Index) Build(libs []Library, progress func(Progress)) error {
 				}
 				return nil
 			}
+			// Do not index symlinks: Resolve is intentionally lexical, and
+			// serving a symlinked media file could expose content outside a
+			// saved library.
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
 			ext := strings.ToLower(filepath.Ext(d.Name()))
 			if !IsMedia(ext) || junkFile(d.Name()) {
 				return nil
