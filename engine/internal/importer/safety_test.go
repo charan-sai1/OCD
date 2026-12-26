@@ -182,3 +182,22 @@ func TestLocalImportRejectsOverlappingSourceAndDestination(t *testing.T) {
 		if err == nil { t.Fatalf("expected overlapping source/destination rejection for %q", dest) }
 	}
 }
+
+
+func TestContentIndexCannotSkipFromOutsideSelectedDestination(t *testing.T) {
+	base := t.TempDir()
+	dest := filepath.Join(base, "selected")
+	other := filepath.Join(base, "other", "photo.jpg")
+	body := []byte("identical bytes in a different folder")
+	if err := os.MkdirAll(filepath.Dir(other), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(other, body, 0644); err != nil { t.Fatal(err) }
+	sum := sha256.Sum256(body)
+	key := hex.EncodeToString(sum[:])
+	src := &memorySource{files: map[string][]byte{"photo.jpg": body}}
+	idx := &Index{hashes: map[string]string{key: other}}
+	res, err := Import(src, Options{DestRoot: dest, DupCheck: "content", DupAction: "skip", Index: idx})
+	if err != nil { t.Fatal(err) }
+	if len(res.Imported) != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("an index entry outside the selected destination must not skip the import: %+v", res)
+	}
+}
