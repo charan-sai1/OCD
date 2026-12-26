@@ -54,8 +54,8 @@ func (i *Index) HasVerified(key, mode string) bool {
 	if !ok || path == "" {
 		return false
 	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return false
 	}
 	if mode == "name" {
