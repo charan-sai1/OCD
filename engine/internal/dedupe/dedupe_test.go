@@ -289,3 +289,18 @@ func TestMoveFileNeverOverwritesExistingDestination(t *testing.T) {
 	if string(relocated) != "original source bytes" { t.Fatal("source content changed during move") }
 	if exists(src) { t.Fatal("source still exists after successful move") }
 }
+
+
+func TestScanDoesNotCountSameFileTwiceFromOverlappingRoots(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "nested")
+	if err := os.MkdirAll(nested, 0755); err != nil { t.Fatal(err) }
+	file := filepath.Join(nested, "same.jpg")
+	if err := os.WriteFile(file, []byte("one physical file"), 0644); err != nil { t.Fatal(err) }
+
+	files, err := Scan(Options{Dirs: []string{root, nested}})
+	if err != nil { t.Fatal(err) }
+	if len(files) != 1 {
+		t.Fatalf("overlapping roots returned %d entries for one physical file: %+v", len(files), files)
+	}
+}
