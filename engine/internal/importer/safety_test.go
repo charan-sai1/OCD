@@ -168,7 +168,7 @@ func TestContentIndexDoesNotTrustSymlinkDestination(t *testing.T) {
 	sum := sha256.Sum256([]byte("same bytes"))
 	key := hex.EncodeToString(sum[:])
 	idx := &Index{hashes: map[string]string{key: link}}
-	if idx.HasVerified(key, "content") { t.Fatal("symlink was accepted as a verified destination copy") }
+	if idx.HasVerified(key, "content", dir) { t.Fatal("symlink was accepted as a verified destination copy") }
 }
 
 
