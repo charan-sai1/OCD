@@ -172,6 +172,7 @@ func junkFile(name string) bool {
 // Index is the in-memory, disk-backed catalogue of the library.
 type Index struct {
 	mu      sync.RWMutex
+	writeMu sync.Mutex
 	dir     string
 	items   []Item // sorted newest first
 	pos     map[string]int
@@ -280,6 +281,8 @@ func (ix *Index) Save() error {
 // way through, so a drive unplugged in the middle of a long first scan does not
 // throw the work away.
 func (ix *Index) write(items []Item) error {
+	ix.writeMu.Lock()
+	defer ix.writeMu.Unlock()
 	if err := os.MkdirAll(ix.dir, 0o755); err != nil {
 		return err
 	}
