@@ -38,6 +38,9 @@ jobs:
       - name: Run vet
         if: runner.os == 'Linux'
         run: go vet ./...
+      - name: Run race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
 
   mobile:
     name: Mobile typecheck
