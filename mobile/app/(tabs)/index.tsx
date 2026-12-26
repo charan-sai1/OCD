@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EmptyState, Screen } from "../../src/components/Screen";
@@ -28,8 +28,13 @@ export default function PhotosScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const requestId = useRef(0);
+  const loadingMore = useRef(false);
+
   const load = useCallback(async (reset: boolean) => {
-    if (!baseUrl || busy) return;
+    if (!baseUrl || (!reset && loadingMore.current)) return;
+    const id = ++requestId.current;
+    if (!reset) loadingMore.current = true;
     setBusy(true);
     setError("");
     try {
@@ -42,15 +47,17 @@ export default function PhotosScreen() {
         params.set("befname", cursor.name);
       }
       const result = await apiGet<GalleryResponse>({ baseUrl, token: mobileToken }, "/api/photos?" + params.toString());
+      if (id !== requestId.current) return;
       setItems(current => reset ? result.items : [...current, ...result.items]);
       setHasMore(result.hasMore);
       setCursor(result.cursor);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load photos.");
+      if (id === requestId.current) setError(e instanceof Error ? e.message : "Could not load photos.");
     } finally {
-      setBusy(false);
+      if (!reset) loadingMore.current = false;
+      if (id === requestId.current) setBusy(false);
     }
-  }, [baseUrl, busy, cursor, favoritesOnly, kind, query, mobileToken]);
+  }, [baseUrl, cursor, favoritesOnly, kind, query, mobileToken]);
 
   useEffect(() => { setItems([]); setCursor(undefined); void load(true); }, [baseUrl, kind, favoritesOnly, mobileToken]);
   useEffect(() => {
