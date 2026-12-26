@@ -1029,5 +1029,7 @@ func TestResolveExistingAllowsFilesInsideLibrary(t *testing.T) {
 	if err := os.WriteFile(path, []byte("photo"), 0644); err != nil { t.Fatal(err) }
 	got, err := ResolveExisting(root, "album/photo.jpg")
 	if err != nil { t.Fatal(err) }
-	if got != path { t.Fatalf("resolved %q, want %q", got, path) }
+	want, err := filepath.EvalSymlinks(path)
+	if err != nil { t.Fatal(err) }
+	if got != want { t.Fatalf("resolved %q, want %q", got, want) }
 }
