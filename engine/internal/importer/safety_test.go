@@ -181,6 +181,13 @@ func TestLocalImportRejectsOverlappingSourceAndDestination(t *testing.T) {
 		_, err := Import(&LocalSource{Root: source}, Options{DestRoot: dest})
 		if err == nil { t.Fatalf("expected overlapping source/destination rejection for %q", dest) }
 	}
+	alias := filepath.Join(root, "phone-alias")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := Import(&LocalSource{Root: source}, Options{DestRoot: alias}); err == nil {
+		t.Fatal("a destination symlink to the source folder must be rejected")
+	}
 }
 
 
