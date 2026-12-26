@@ -272,9 +272,8 @@ func (ix *Index) reindex() {
 // Save writes the index atomically so a crash mid-write cannot corrupt it.
 func (ix *Index) Save() error {
 	ix.mu.RLock()
-	items := ix.items
-	ix.mu.RUnlock()
-	return ix.write(items)
+	defer ix.mu.RUnlock()
+	return ix.write(ix.items)
 }
 
 // write persists a set of items atomically. The scan uses it to checkpoint part
@@ -615,9 +614,9 @@ func (ix *Index) Page(q Query) ([]Item, bool) {
 		q.Limit = 200
 	}
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	out := make([]Item, 0, q.Limit)
 	for _, it := range items {
@@ -655,9 +654,9 @@ func (ix *Index) Page(q Query) ([]Item, bool) {
 // what the timeline scrubber and the header totals are built from.
 func (ix *Index) Summarise(q Query) (Stats, []YearBucket) {
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	var st Stats
 	byYear := map[int]*YearBucket{}
@@ -744,9 +743,9 @@ func (ix *Index) ForgetLibrary(id string) error {
 // viewer can preload what comes next.
 func (ix *Index) Neighbours(q Query, key string) (prev, next string) {
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	idx := -1
 	for i := range items {
