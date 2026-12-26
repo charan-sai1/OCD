@@ -13,6 +13,7 @@ type LocalSource struct {
 }
 
 func (s *LocalSource) Name() string { return "folder:" + s.Root }
+func (s *LocalSource) RootPath() string { return s.Root }
 
 func (s *LocalSource) List() ([]RemoteFile, error) {
 	var out []RemoteFile
