@@ -152,6 +152,14 @@ func Restore(quarantineDir string, dryRun bool) (RestoreResult, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d: quarantined path is outside the selected quarantine folder", i))
 			continue
 		}
+		if err := validateContainedPath(quarantineDir, entry.To, false); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d: unsafe quarantine path: %v", i, err))
+			continue
+		}
+		if err := validateContainedPath(entry.Root, entry.From, true); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("manifest entry %d: unsafe restore path: %v", i, err))
+			continue
+		}
 		sourceHash, sourceErr := hashx.File(entry.To)
 		sourceExists := sourceErr == nil
 		if sourceExists && sourceHash != entry.SHA256 {
@@ -198,6 +206,10 @@ func Restore(quarantineDir string, dryRun bool) (RestoreResult, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", entry.From, err))
 			continue
 		}
+		if err := validateContainedPath(entry.Root, entry.From, true); err != nil {
+			out.Errors = append(out.Errors, fmt.Sprintf("%s: unsafe restore path after creating folders: %v", entry.From, err))
+			continue
+		}
 		if err := copyFile(entry.To, entry.From); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: restore copy failed: %v", entry.From, err))
 			continue
@@ -242,4 +254,64 @@ func ListQuarantine(quarantineDir string) ([]ManifestEntry, error) {
 	out := make([]ManifestEntry, len(m.Entries))
 	copy(out, m.Entries)
 	return out, nil
+}
+
+
+// validateContainedPath rejects symlink traversal beneath a trusted root. Missing
+// destination components are allowed only when allowMissing is true (restore).
+func validateContainedPath(root, target string, allowMissing bool) error {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil { return err }
+	targetAbs, err := filepath.Abs(target)
+	if err != nil { return err }
+	rel, err := filepath.Rel(rootAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("path escapes its root")
+	}
+
+	ancestor := rootAbs
+	for {
+		_, statErr := os.Lstat(ancestor)
+		if statErr == nil { break }
+		if !os.IsNotExist(statErr) { return statErr }
+		parent := filepath.Dir(ancestor)
+		if parent == ancestor { return fmt.Errorf("no existing parent for root") }
+		ancestor = parent
+	}
+	ancestorReal, err := filepath.EvalSymlinks(ancestor)
+	if err != nil { return err }
+	rootRel, err := filepath.Rel(ancestor, rootAbs)
+	if err != nil { return err }
+	combined := filepath.Join(rootRel, rel)
+	current := ancestor
+	if combined != "." {
+		for index, part := range strings.Split(combined, string(filepath.Separator)) {
+			if part == "" || part == "." { continue }
+			current = filepath.Join(current, part)
+			info, statErr := os.Lstat(current)
+			if os.IsNotExist(statErr) {
+				if allowMissing { return nil }
+				return statErr
+			}
+			if statErr != nil { return statErr }
+			if info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symbolic link component is not allowed: %s", current)
+			}
+			parts := strings.Split(combined, string(filepath.Separator))
+			if index < len(parts)-1 && !info.IsDir() {
+				return fmt.Errorf("non-directory path component: %s", current)
+			}
+			resolved, resolveErr := filepath.EvalSymlinks(current)
+			if resolveErr != nil { return resolveErr }
+			if !pathWithin(ancestorReal, resolved) {
+				return fmt.Errorf("resolved path escapes its trusted root")
+			}
+		}
+	}
+	if info, statErr := os.Stat(rootAbs); statErr == nil && !info.IsDir() {
+		return fmt.Errorf("recorded root is not a directory")
+	} else if statErr != nil && !os.IsNotExist(statErr) {
+		return statErr
+	}
+	return nil
 }
