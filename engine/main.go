@@ -35,6 +35,7 @@ Usage:
   ocd serve    [--port 8090] [--data DIR] [--photofield EXE] [--photofield-data DIR] [--open]
   ocd dedupe scan       --dir DIR [--dir DIR2] [--min-size BYTES] [--json OUT]
   ocd dedupe quarantine --report FILE --quarantine DIR [--dry-run] [--keep first|shortest|oldest]
+  ocd dedupe restore    --quarantine DIR [--dry-run]
   ocd import --source DIR|SERIAL|/PATH --dest DIR [--adb] [--dry-run] [--delete]
              [--dup-check content|name] [--dup-action skip|copy]
              (copy+verify is the default; --delete wipes verified originals from the phone)
@@ -65,6 +66,8 @@ func main() {
 			dedupeScan(os.Args[3:])
 		case "quarantine":
 			dedupeQuarantine(os.Args[3:])
+		case "restore":
+			dedupeRestore(os.Args[3:])
 		default:
 			usage()
 			os.Exit(2)
@@ -310,6 +313,24 @@ func dedupeQuarantine(args []string) {
 	}
 	fmt.Printf("moved: %d files, freed %.2f GB (dry-run=%v)\n", len(qr.Moved), float64(qr.Freed)/(1024*1024*1024), *dry)
 	for _, e := range qr.Errors {
+		fmt.Println("error:", e)
+	}
+}
+
+func dedupeRestore(args []string) {
+	fs := flag.NewFlagSet("dedupe restore", flag.ExitOnError)
+	quar := fs.String("quarantine", "", "quarantine directory containing .ocd-quarantine.json")
+	dry := fs.Bool("dry-run", false, "preview restore without changing files")
+	_ = fs.Parse(args)
+	if *quar == "" {
+		log.Fatal("--quarantine is required")
+	}
+	res, err := dedupe.Restore(*quar, *dry)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("restored: %d file(s) (dry-run=%v)\n", len(res.Restored), *dry)
+	for _, e := range res.Errors {
 		fmt.Println("error:", e)
 	}
 }

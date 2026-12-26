@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "OCD Manager",
+    "slug": "ocd-manager",
+    "scheme": "ocd",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "OCD needs access to your photos and videos so you can back them up to storage you control.",
+          "savePhotosPermission": "OCD can save restored photos to your library."
+        }
+      ],
+      [
+        "expo-file-system",
+        {
+          "supportsOpeningDocumentsInPlace": true,
+          "enableFileSharing": true
+        }
+      ],
+      "expo-video",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "life.ocd.manager",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "OCD connects directly to your computer and your own storage over your local network.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "life.ocd.manager",
+      "adaptiveIcon": {
+        "backgroundColor": "#F4F4F2"
+      },
+      "usesCleartextTraffic": true
+    }
+  }
+}

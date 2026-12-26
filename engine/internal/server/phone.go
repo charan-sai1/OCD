@@ -26,8 +26,9 @@ import (
 // phoneSettings is what the user chose, kept next to the saved libraries.
 type phoneSettings struct {
 	Inbox string `json:"inbox"`
-	Dest  string `json:"dest"`
-	Watch bool   `json:"watch"`
+	Dest       string `json:"dest"`
+	Watch      bool   `json:"watch"`
+	Quarantine string `json:"quarantine"`
 }
 
 // phoneImport is the last run, remembered so that the answer to "is the phone
@@ -98,6 +99,15 @@ func (st *phoneStore) update(inbox, dest *string, watch *bool) phoneSettings {
 	return next
 }
 
+func (st *phoneStore) setQuarantine(path string) phoneSettings {
+	st.mu.Lock()
+	st.set.Quarantine = filepath.Clean(path)
+	next := st.set
+	st.mu.Unlock()
+	_ = st.save()
+	return next
+}
+
 func (st *phoneStore) remember(res *phoneImport) {
 	st.mu.Lock()
 	st.last = res
@@ -142,9 +152,9 @@ func countInbox(box string) inboxWatch {
 	out.Ready = true
 	wanted := mediaExtensions()
 	var newest time.Time
-	_ = filepath.WalkDir(box, func(p string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(box, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // a folder we cannot read is skipped, never fatal
+			return err
 		}
 		if d.IsDir() {
 			if p != box && phoneSkipFolder(d.Name()) {
@@ -152,12 +162,15 @@ func countInbox(box string) inboxWatch {
 			}
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if !wanted[strings.ToLower(filepath.Ext(d.Name()))] {
 			return nil
 		}
 		info, ierr := d.Info()
 		if ierr != nil {
-			return nil
+			return ierr
 		}
 		out.Count++
 		out.Bytes += info.Size()
@@ -166,6 +179,10 @@ func countInbox(box string) inboxWatch {
 		}
 		return nil
 	})
+	if walkErr != nil {
+		out.Ready = false
+		out.Note = "one or more folders could not be read; fix permissions and refresh before importing"
+	}
 	out.Human = human(out.Bytes)
 	return out
 }
@@ -239,6 +256,7 @@ func (s *Server) phoneState() map[string]any {
 		"inbox":       set.Inbox,
 		"dest":        set.Dest,
 		"watch":       set.Watch,
+		"quarantine":  set.Quarantine,
 		"ready":       found.Ready,
 		"count":       found.Count,
 		"bytes":       found.Bytes,

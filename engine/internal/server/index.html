@@ -780,7 +780,7 @@
       <div class="filters" id="dupChips"></div>
       <div class="filters" id="dupQuick"></div>
 
-      <label class="fl">QUARANTINE FOLDER<span class="tip" tabindex="0" data-tip="Where the extra copies are moved. Files go straight into this one folder keeping their original file names — no subfolders — so you can look through them and delete them yourself later. Nothing is ever erased for you.">?</span></label>
+      <label class="fl">QUARANTINE FOLDER<span class="tip" tabindex="0" data-tip="Where the extra copies are moved. Files keep their original folder structure inside the quarantine folder. OCD records a restore journal so you can return them to their original locations later. Nothing is permanently deleted.">?</span></label>
       <div class="pickline">
         <button class="pick" data-field="quarantine" title="Choose where extra copies are moved">
           <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2z"/></svg>
@@ -793,6 +793,17 @@
       </div>
 
       <div class="row"><button class="btn primary" id="dupScan" title="Reads every file 1 KB and larger and groups the identical ones. Read-only — nothing on disk is changed.">Find duplicates</button></div>
+
+      <div class="card" id="restoreCard" style="margin:18px 0">
+        <div class="row" style="align-items:center;justify-content:space-between">
+          <div>
+            <div style="font-weight:600">Quarantine history</div>
+            <div class="s" id="restoreSummary">Choose a quarantine folder to see recoverable files.</div>
+          </div>
+          <button class="btn ghost" id="dupRestore" disabled>Restore files</button>
+        </div>
+        <div class="msg" id="restoreMsg"></div>
+      </div>
 
       <div class="card hidden" id="dupCard">
         <div class="stats" id="dupStats"></div>
@@ -812,6 +823,19 @@
       <div class="tools" id="indexInfo" style="margin-top:16px"></div>
 
       <div class="tools" id="toolList" style="margin-top:16px"></div>
+      <div class="card" style="margin-top:16px">
+        <h3 style="margin:0 0 6px">Pair the OCD mobile app</h3>
+        <p class="s">Open this page on the computer itself (127.0.0.1), reveal the token, then paste it into Settings on your phone. The token authorizes uploads and file-changing actions from paired devices.</p>
+        <button class="btn primary" id="pairingReveal">Reveal mobile pairing token</button>
+        <div id="pairingTokenWrap" hidden style="margin-top:12px">
+          <div class="code" id="pairingToken" style="word-break:break-all;user-select:all"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button class="btn ghost" id="pairingCopy">Copy token</button>
+            <button class="btn ghost" id="pairingRotate">Rotate token</button>
+          </div>
+        </div>
+        <div class="msg" id="pairingHint"></div>
+      </div>
       <div class="card">
         <div class="msg" style="margin-top:0">
 Install on this PC with winget:<br><br>
@@ -924,6 +948,7 @@ function showTab(name){
   }
   if (name === 'library') loadLibraries();
   if (name === 'import') { loadPhone(); loadNet(); }
+  if (name === 'dupes') loadQuarantineHistory();
   window.scrollTo(0, 0);
 }
 $$('#mainNav button').forEach(b => b.onclick = () => {
@@ -1190,6 +1215,7 @@ $$('.pick').forEach(btn => {
     if (field === 'source'){ sel.sourceType = 'folder'; $('#deviceChips').innerHTML = ''; }
     syncPick();
     if (field === 'inbox' || field === 'phoneDest') savePhone();
+    if (field === 'quarantine') loadQuarantineHistory();
   }, sel[field]);
 });
 $$('.pickclr').forEach(btn => {
@@ -1201,6 +1227,7 @@ $$('.pickclr').forEach(btn => {
     if (field === 'source'){ sel.sourceType = 'folder'; $('#deviceChips').innerHTML = ''; }
     syncPick();
     if (field === 'inbox' || field === 'phoneDest') savePhone();
+    if (field === 'quarantine') loadQuarantineHistory();
   };
 });
 
@@ -2222,7 +2249,7 @@ $('#dupScan').onclick = async () => {
   $('#dupScan').disabled = true;
   $('#dupCard').classList.add('hidden');
   activity('Scanning for duplicates…');
-  const r = await post('/api/dedupe/scan', { dirs: dupDirs, minSize: 1024 });
+  const r = await post('/api/dedupe/scan', { dirs: dupDirs, minSize: 1024, quarantineDir: sel.quarantine || '' });
   $('#dupScan').disabled = false;
   if (r.error){ activity(r.error, false); return; }
   lastScan = r;
@@ -2252,7 +2279,7 @@ function overlapNotes(q, dirs){
   const notes = [];
   for (const d of dirs){
     if (pathOverlap(q, d)){
-      notes.push(`${q} is inside ${d}, one of the folders you are checking. Copies land straight in ${q}, so the next scan of ${d} finds them again.`);
+      notes.push(`${q} is inside ${d}, one of the folders you are checking. Choose a separate quarantine folder outside the scanned libraries.`);
       break;
     }
   }
@@ -2270,7 +2297,7 @@ async function quarantine(dry){
   const notes = overlapNotes(sel.quarantine, dupDirs);
   if (!dry){
     const ask = 'Move all extra copies into the quarantine folder?\n\n' +
-      'They are placed straight into it, keeping their file names. Your originals and the first copy of each file are left untouched.' +
+      'Copies keep their original folder structure inside it. OCD records a restore journal so you can return them to their original locations. The keeper copy is left untouched.' +
       (notes.length ? '\n\nNote: ' + notes.join('\nNote: ') : '');
     if (!confirm(ask)) return;
   }
@@ -2286,15 +2313,113 @@ async function quarantine(dry){
     if (r.sample) lines.push(`${dry ? 'Would go to' : 'Now in'}: ${r.quarantine}` + (r.moved ? ` (for example ${r.sample})` : ''));
     else lines.push(`Quarantine: ${r.quarantine}`);
     if (!dry && r.moved) lines.push('These are copies, so nothing was lost. Run Find duplicates again to refresh the list.');
+    if (r.manifestPath && !dry) lines.push('Restore journal: ' + r.manifestPath);
     if (notes.length) lines.push(...notes);
     if (r.errors && r.errors.length) lines.push(...r.errors);
   }
   $('#dupResult').className = 'msg ' + (r.error || (r.errors && r.errors.length) ? 'err' : 'good');
   $('#dupResult').textContent = lines.join('\n');
   activity(dry ? 'Preview finished' : 'Done', false);
+  if (!dry) loadQuarantineHistory();
 }
 $('#dupPreview').onclick = () => quarantine(true);
 $('#dupMove').onclick    = () => quarantine(false);
+
+async function loadQuarantineHistory(){
+  const summary = $('#restoreSummary');
+  const button = $('#dupRestore');
+  const msg = $('#restoreMsg');
+  if (!sel.quarantine){
+    summary.textContent = 'Choose a quarantine folder to see recoverable files.';
+    button.disabled = true;
+    return;
+  }
+  try {
+    const r = await get('/api/dedupe/restore?dir=' + encodeURIComponent(sel.quarantine));
+    if (r.error) throw new Error(r.error);
+    const entries = r.entries || [];
+    const active = entries.filter(e => e.status === 'quarantined' || e.status === 'pending');
+    const done = entries.filter(e => e.status === 'restored').length;
+    summary.textContent = active.length
+      ? active.length + ' file(s) can be restored' + (done ? ' · ' + done + ' already restored' : '')
+      : (done ? done + ' file(s) already restored' : 'No recoverable files in this folder.');
+    button.disabled = active.length === 0;
+    button.dataset.count = String(active.length);
+    button.title = active.length ? 'Return quarantined files to their original folders' : 'No files to restore';
+  } catch (e) {
+    summary.textContent = 'Could not read quarantine history: ' + e.message;
+    button.disabled = true;
+  }
+}
+
+$('#dupRestore').onclick = async () => {
+  if (!sel.quarantine){
+    $('#restoreMsg').textContent = 'Choose the quarantine folder first.';
+    return;
+  }
+  const button = $('#dupRestore');
+  button.disabled = true;
+  $('#restoreMsg').textContent = 'Checking files and original locations…';
+  const preview = await post('/api/dedupe/restore', { quarantineDir: sel.quarantine, dryRun: true });
+  if (preview.error){
+    $('#restoreMsg').textContent = preview.error;
+    await loadQuarantineHistory();
+    return;
+  }
+  const count = (preview.restoredFiles || []).length;
+  if (!count){
+    $('#restoreMsg').textContent = (preview.errors || []).join('\n') || 'No files are ready to restore.';
+    await loadQuarantineHistory();
+    return;
+  }
+  const conflicts = (preview.errors || []).length;
+  const ask = 'Restore ' + count + ' file(s) to their original folders?' +
+    (conflicts ? '\n\n' + conflicts + ' item(s) have conflicts and will be left untouched.' : '') +
+    '\n\nOCD verifies the content and will not overwrite different files.';
+  if (!confirm(ask)){
+    await loadQuarantineHistory();
+    return;
+  }
+  $('#restoreMsg').textContent = 'Restoring and verifying…';
+  const result = await post('/api/dedupe/restore', { quarantineDir: sel.quarantine, dryRun: false });
+  const lines = ['Restored ' + num(result.restored) + ' file(s).'];
+  if (result.errors && result.errors.length) lines.push(...result.errors);
+  $('#restoreMsg').textContent = lines.join('\n');
+  await loadQuarantineHistory();
+};
+
+$('#pairingReveal').onclick = async () => {
+  $('#pairingHint').textContent = 'Reading the local pairing token…';
+  try {
+    const result = await get('/api/mobile/pairing');
+    if (!result.token) throw new Error(result.error || 'Token unavailable.');
+    $('#pairingToken').textContent = result.token;
+    $('#pairingTokenWrap').hidden = false;
+    $('#pairingHint').textContent = 'Paste this token into Settings on your phone. Keep it private.';
+  } catch (e) {
+    $('#pairingHint').textContent = e.message || 'Open OCD at http://127.0.0.1 on this computer to reveal the token.';
+  }
+};
+$('#pairingRotate').onclick = async () => {
+  if (!confirm('Rotate the mobile pairing token? All previously paired phones will lose API access until you update their token.')) return;
+  $('#pairingHint').textContent = 'Rotating token…';
+  try {
+    const result = await post('/api/mobile/pairing/rotate', {});
+    if (!result.token) throw new Error(result.error || 'Token rotation failed.');
+    $('#pairingToken').textContent = result.token;
+    $('#pairingHint').textContent = 'Token rotated. Update the token in Settings on every phone that should remain paired.';
+  } catch (e) {
+    $('#pairingHint').textContent = e.message || 'Could not rotate token.';
+  }
+};
+$('#pairingCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#pairingToken').textContent);
+    $('#pairingHint').textContent = 'Pairing token copied.';
+  } catch {
+    $('#pairingHint').textContent = 'Select the token text and copy it manually.';
+  }
+};
 
 /* ---------- setup ---------- */
 const TOOLDESC = { adb:'Android import', idevice_id:'iPhone detection', ifuse:'iPhone import', ffmpeg:'video thumbnails', exiftool:'photo details' };

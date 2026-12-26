@@ -172,6 +172,7 @@ func junkFile(name string) bool {
 // Index is the in-memory, disk-backed catalogue of the library.
 type Index struct {
 	mu      sync.RWMutex
+	writeMu sync.Mutex
 	dir     string
 	items   []Item // sorted newest first
 	pos     map[string]int
@@ -272,15 +273,16 @@ func (ix *Index) reindex() {
 // Save writes the index atomically so a crash mid-write cannot corrupt it.
 func (ix *Index) Save() error {
 	ix.mu.RLock()
-	items := ix.items
-	ix.mu.RUnlock()
-	return ix.write(items)
+	defer ix.mu.RUnlock()
+	return ix.write(ix.items)
 }
 
 // write persists a set of items atomically. The scan uses it to checkpoint part
 // way through, so a drive unplugged in the middle of a long first scan does not
 // throw the work away.
 func (ix *Index) write(items []Item) error {
+	ix.writeMu.Lock()
+	defer ix.writeMu.Unlock()
 	if err := os.MkdirAll(ix.dir, 0o755); err != nil {
 		return err
 	}
@@ -466,6 +468,12 @@ func (ix *Index) Build(libs []Library, progress func(Progress)) error {
 				}
 				return nil
 			}
+			// Do not index symlinks: Resolve is intentionally lexical, and
+			// serving a symlinked media file could expose content outside a
+			// saved library.
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
 			ext := strings.ToLower(filepath.Ext(d.Name()))
 			if !IsMedia(ext) || junkFile(d.Name()) {
 				return nil
@@ -609,9 +617,9 @@ func (ix *Index) Page(q Query) ([]Item, bool) {
 		q.Limit = 200
 	}
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	out := make([]Item, 0, q.Limit)
 	for _, it := range items {
@@ -649,9 +657,9 @@ func (ix *Index) Page(q Query) ([]Item, bool) {
 // what the timeline scrubber and the header totals are built from.
 func (ix *Index) Summarise(q Query) (Stats, []YearBucket) {
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	var st Stats
 	byYear := map[int]*YearBucket{}
@@ -738,9 +746,9 @@ func (ix *Index) ForgetLibrary(id string) error {
 // viewer can preload what comes next.
 func (ix *Index) Neighbours(q Query, key string) (prev, next string) {
 	ix.mu.RLock()
+	defer ix.mu.RUnlock()
 	items := ix.items
 	favs := ix.favs
-	ix.mu.RUnlock()
 
 	idx := -1
 	for i := range items {
@@ -807,6 +815,10 @@ func atoiSafe(s string) int {
 	return n
 }
 
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
 // Resolve turns a library id and relative path into an absolute path, refusing
 // anything that tries to escape the library root. A key arriving from a client
 // is untrusted, so this is the gate that keeps browsing inside the folders the
@@ -815,7 +827,14 @@ func Resolve(root, rel string) (string, error) {
 	if root == "" || rel == "" {
 		return "", fmt.Errorf("missing path")
 	}
-	clean := filepath.Clean(filepath.FromSlash(rel))
+	// Treat both slash styles as separators regardless of the host OS. Keys
+	// can arrive from clients running on another platform, so checking only
+	// filepath.IsAbs/VolumeName on the current OS is not sufficient.
+	normal := strings.ReplaceAll(rel, "\\", "/")
+	if strings.HasPrefix(normal, "/") || (len(normal) >= 2 && isASCIILetter(normal[0]) && normal[1] == ':') {
+		return "", fmt.Errorf("path outside the library")
+	}
+	clean := filepath.Clean(filepath.FromSlash(normal))
 	sep := string(filepath.Separator)
 	switch {
 	case clean == "." || clean == "..":
@@ -823,10 +842,8 @@ func Resolve(root, rel string) (string, error) {
 	case filepath.IsAbs(clean):
 		return "", fmt.Errorf("path outside the library")
 	case filepath.VolumeName(clean) != "":
-		// A drive-qualified relative path such as "C:photo.jpg".
 		return "", fmt.Errorf("path outside the library")
 	case strings.HasPrefix(clean, sep):
-		// A rooted-without-a-volume path such as "\photo.jpg".
 		return "", fmt.Errorf("path outside the library")
 	case strings.HasPrefix(clean, ".."+sep):
 		return "", fmt.Errorf("path outside the library")
@@ -837,4 +854,23 @@ func Resolve(root, rel string) (string, error) {
 		return "", fmt.Errorf("path outside the library")
 	}
 	return full, nil
+}
+
+
+// ResolveExisting also checks the real filesystem path. The lexical Resolve
+// check alone cannot prevent a library folder from being replaced by a
+// symlink after it was indexed.
+func ResolveExisting(root, rel string) (string, error) {
+	full, err := Resolve(root, rel)
+	if err != nil { return "", err }
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil { return "", err }
+	fullReal, err := filepath.EvalSymlinks(full)
+	if err != nil { return "", err }
+	relative, err := filepath.Rel(rootReal, fullReal)
+	if err != nil || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("resolved path outside the library")
+	}
+	return fullReal, nil
 }

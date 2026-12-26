@@ -378,7 +378,7 @@ func (s *Server) resolveKey(key string) (media.Item, string, error) {
 	if root == "" {
 		return media.Item{}, "", fmt.Errorf("that folder is no longer saved")
 	}
-	full, err := media.Resolve(root, it.Rel)
+	full, err := media.ResolveExisting(root, it.Rel)
 	if err != nil {
 		return media.Item{}, "", err
 	}

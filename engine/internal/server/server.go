@@ -37,6 +37,7 @@ type Server struct {
 
 	index  *media.Index
 	thumbs *media.Thumbs
+	mobileToken string
 
 	upd      *update.Manager
 	updateMu sync.Mutex
@@ -53,6 +54,7 @@ func New(cfg Config) *Server {
 		cfg.Version = "dev"
 	}
 	s := &Server{cfg: cfg, clients: map[chan string]struct{}{}}
+	s.mobileToken = loadMobileToken(cfg.DataDir)
 	s.upd = update.New(cfg.Version)
 
 	libsFile := filepath.Join(cfg.DataDir, "libraries.json")
@@ -110,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/photofield/rescan", s.pfRescan)
 	mux.HandleFunc("/api/dedupe/scan", s.dedupeScan)
 	mux.HandleFunc("/api/dedupe/quarantine", s.dedupeQuarantine)
+	mux.HandleFunc("/api/dedupe/restore", s.dedupeRestore)
 	mux.HandleFunc("/api/import/devices", s.importDevices)
 	mux.HandleFunc("/api/import/run", s.importRun)
 	mux.HandleFunc("/api/phone", func(w http.ResponseWriter, r *http.Request) {
@@ -120,12 +123,15 @@ func (s *Server) Handler() http.Handler {
 		s.phoneGet(w, r)
 	})
 	mux.HandleFunc("/api/phone/import", s.phoneImportRun)
+	mux.HandleFunc("/api/mobile/upload", s.mobileUpload)
+	mux.HandleFunc("/api/mobile/pairing", s.mobilePairing)
+	mux.HandleFunc("/api/mobile/pairing/rotate", s.mobilePairingRotate)
 	mux.HandleFunc("/api/net", s.netInfo)
 	mux.HandleFunc("/api/version", s.versionInfo)
 	mux.HandleFunc("/api/update/check", s.updateCheck)
 	mux.HandleFunc("/api/update/apply", s.updateApply)
 	mux.HandleFunc("/", s.static)
-	return mux
+	return s.protectRemoteAPI(mux)
 }
 
 // ---- SSE broadcaster ----
