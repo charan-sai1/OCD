@@ -141,6 +141,9 @@ func Import(src Source, opts Options) (Result, error) {
 			opts.Progress(p)
 		}
 	}
+	if rooted, ok := src.(interface{ RootPath() string }); ok && pathsOverlap(rooted.RootPath(), opts.DestRoot) {
+		return res, fmt.Errorf("source and destination folders cannot be the same or contain one another")
+	}
 	if opts.Layout == "" {
 		opts.Layout = "YYYY/MM"
 	}
@@ -433,4 +436,17 @@ func uniquePath(p string) string {
 		if os.IsNotExist(err) { return candidate }
 		if err != nil { return p }
 	}
+}
+
+
+func pathsOverlap(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil { return false }
+	within := func(parent, child string) bool {
+		rel, err := filepath.Rel(parent, child)
+		if err != nil { return false }
+		return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	}
+	return within(absA, absB) || within(absB, absA)
 }
