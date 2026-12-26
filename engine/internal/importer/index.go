@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"ocd/internal/hashx"
 )
@@ -97,15 +98,20 @@ func LoadOrBuildNameIndex(path string, roots []string, progress func(done int, m
 
 func loadOrBuild(path string, build func(*Index) error) (*Index, error) {
 	if st, err := os.Stat(path); err == nil && st.Size() > 2 {
-		return LoadIndex(path)
+		idx, loadErr := LoadIndex(path)
+		if loadErr == nil { return idx, nil }
+		// An index is only a cache. Preserve a corrupt copy for diagnosis,
+		// then rebuild rather than blocking a safe import indefinitely.
+		backup := path + ".corrupt-" + time.Now().UTC().Format("20060102T150405.000000000")
+		if renameErr := os.Rename(path, backup); renameErr != nil {
+			return nil, fmt.Errorf("corrupt index (%v) could not be preserved for rebuild: %w", loadErr, renameErr)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, err
 	}
 	idx, err := LoadIndex(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := build(idx); err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
+	if err := build(idx); err != nil { return nil, err }
 	return idx, nil
 }
 
