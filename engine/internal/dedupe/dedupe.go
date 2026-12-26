@@ -90,6 +90,11 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 	}
 
 	var files []File
+	// A user may select both a parent folder and one of its subfolders, or
+	// the same library through two mount aliases. Do not let one physical file
+	// appear twice in a result group: quarantine could otherwise mistake the
+	// repeated path for a second copy.
+	seenPaths := make(map[string]struct{})
 	for _, root := range opts.Dirs {
 		rootAbs, err := filepath.Abs(root)
 		if err != nil {
@@ -127,6 +132,22 @@ func Scan(opts Options, progress func(Progress)) ([]File, error) {
 			if err != nil {
 				return err
 			}
+			canonicalPath, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return fmt.Errorf("resolve scanned file %s: %w", path, err)
+			}
+			canonicalPath, err = filepath.Abs(canonicalPath)
+			if err != nil {
+				return fmt.Errorf("canonicalize scanned file %s: %w", path, err)
+			}
+			pathIdentity := filepath.Clean(canonicalPath)
+			if caseInsensitiveFS {
+				pathIdentity = strings.ToLower(pathIdentity)
+			}
+			if _, exists := seenPaths[pathIdentity]; exists {
+				return nil
+			}
+			seenPaths[pathIdentity] = struct{}{}
 			if info.Size() < opts.MinSize {
 				return nil
 			}
