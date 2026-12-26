@@ -15,18 +15,27 @@ const MAX_QUEUE = 1000;
 
 type DriveIndex = { version: 1; entries: Record<string, string> };
 const DRIVE_INDEX_NAME = ".ocd-content-index.json";
+const DRIVE_MEDIA_EXTENSIONS = new Set([
+  "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif", "avif", "tif", "tiff",
+  "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", "pef",
+  "mp4", "mov", "m4v", "3gp", "avi", "mkv", "webm", "wmv"
+]);
 
-async function buildDriveIndex(directory: Directory): Promise<DriveIndex> {
+async function buildDriveIndex(directory: Directory, onProgress: (count: number) => void): Promise<DriveIndex> {
   const entries: Record<string, string> = {};
+  let scanned = 0;
   const visit = async (folder: Directory, prefix: string): Promise<void> => {
     for (const item of folder.list()) {
       if (item instanceof Directory) {
         await visit(item, prefix ? prefix + "/" + item.name : item.name);
-      } else if (item.name !== DRIVE_INDEX_NAME && item.name !== DRIVE_INDEX_NAME + ".tmp") {
-        // Hash every existing file on first use. If a file cannot be read, fail
-        // closed instead of silently building an incomplete duplicate index.
+      } else if (item.name !== DRIVE_INDEX_NAME && item.name !== DRIVE_INDEX_NAME + ".tmp" &&
+                 DRIVE_MEDIA_EXTENSIONS.has(item.name.toLowerCase().split(".").pop() ?? "")) {
+        // Hash every existing media file on first use. If a file cannot be read,
+        // fail closed instead of silently building an incomplete duplicate index.
         const digest = await item.digest("SHA-256");
         entries[digest] = prefix ? prefix + "/" + item.name : item.name;
+        scanned += 1;
+        if (scanned % 25 === 0) onProgress(scanned);
       }
     }
   };
@@ -34,7 +43,7 @@ async function buildDriveIndex(directory: Directory): Promise<DriveIndex> {
   return { version: 1, entries };
 }
 
-async function loadDriveIndex(directory: Directory): Promise<DriveIndex> {
+async function loadDriveIndex(directory: Directory, onProgress: (count: number) => void): Promise<DriveIndex> {
   const indexFile = new File(directory, DRIVE_INDEX_NAME);
   if (indexFile.exists) {
     try {
@@ -46,7 +55,7 @@ async function loadDriveIndex(directory: Directory): Promise<DriveIndex> {
       // Rebuild from actual drive contents below. The index is only a cache.
     }
   }
-  return buildDriveIndex(directory);
+  return buildDriveIndex(directory, onProgress);
 }
 
 function resolveIndexedFile(directory: Directory, relativePath: string): File | null {
@@ -222,7 +231,7 @@ export default function SelectMediaScreen() {
       backupDir.create({ idempotent: true, intermediates: true });
 
       setProgress("Checking existing backup files for duplicates…");
-      const index = await loadDriveIndex(backupDir);
+      const index = await loadDriveIndex(backupDir, count => setProgress("Indexing existing backup · " + count.toLocaleString() + " media files checked…"));
       for (const asset of selectedAssets) {
         setProgress("Verifying " + asset.filename);
         const info = await MediaLibrary.getAssetInfoAsync(asset);
