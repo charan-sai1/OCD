@@ -31,6 +31,7 @@ export function ConnectionProvider({ children }: React.PropsWithChildren) {
   useEffect(() => {
     Promise.all([AsyncStorage.getItem(STORAGE_KEY), AsyncStorage.getItem(QUARANTINE_KEY), AsyncStorage.getItem(DIRECT_DRIVE_KEY), SecureStore.getItemAsync(TOKEN_KEY)])
       .then(([url, dir, drive, token]) => { setBaseUrlState(url ?? ""); setQuarantineDirState(dir ?? ""); setDirectDriveUriState(drive ?? ""); setMobileTokenState(token ?? ""); })
+      .catch(() => undefined)
       .finally(() => setReady(true));
   }, []);
 
