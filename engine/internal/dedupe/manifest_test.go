@@ -115,3 +115,28 @@ func TestRestoreRejectsManifestPathsOutsideRecordedRoots(t *testing.T) {
 	if exists(outside) { t.Fatal("restore wrote outside the recorded library root") }
 	if !exists(staged) { t.Fatal("quarantine copy was lost") }
 }
+
+
+func TestRestoreRejectsSymlinkEscapeUnderLibraryRoot(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "library")
+	quarantine := filepath.Join(tmp, "quarantine")
+	outside := filepath.Join(tmp, "outside")
+	if err := os.MkdirAll(root, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(outside, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(quarantine, 0755); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	staged := filepath.Join(quarantine, "photo.jpg")
+	write(t, staged, "safe bytes")
+	target := filepath.Join(root, "escape", "photo.jpg")
+	_, err := addManifestEntry(manifestPath(quarantine), ManifestEntry{
+		Root: root, From: target, To: staged, SHA256: fileHash(t, staged),
+		Size: int64(len("safe bytes")), Status: "quarantined",
+	})
+	if err != nil { t.Fatal(err) }
+	res, err := Restore(quarantine, false)
+	if err != nil { t.Fatal(err) }
+	if len(res.Restored) != 0 || len(res.Errors) == 0 { t.Fatalf("expected symlink escape rejection, got %+v", res) }
+	if exists(filepath.Join(outside, "photo.jpg")) { t.Fatal("restore wrote through symlink outside the library") }
+	if !exists(staged) { t.Fatal("quarantine copy was lost") }
+}
