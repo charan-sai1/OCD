@@ -1010,3 +1010,24 @@ func TestIndexDoesNotFollowSymlinkedMediaFiles(t *testing.T) {
 	if ix.Len() != 1 { t.Fatalf("indexed %d items, want only the in-library file", ix.Len()) }
 	if _, ok := ix.Get("L:outside.png"); ok { t.Fatal("symlinked file was exposed through the library index") }
 }
+
+
+func TestResolveExistingRejectsSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.jpg")
+	if err := os.WriteFile(outside, []byte("private"), 0644); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(root, "photo.jpg")); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	if _, err := ResolveExisting(root, "photo.jpg"); err == nil {
+		t.Fatal("a symlink pointing outside the library was accepted")
+	}
+}
+
+func TestResolveExistingAllowsFilesInsideLibrary(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "album", "photo.jpg")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("photo"), 0644); err != nil { t.Fatal(err) }
+	got, err := ResolveExisting(root, "album/photo.jpg")
+	if err != nil { t.Fatal(err) }
+	if got != path { t.Fatalf("resolved %q, want %q", got, path) }
+}
