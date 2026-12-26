@@ -22,6 +22,7 @@ export default function PhotosScreen() {
   const [items, setItems] = useState<PhotoItem[]>([]);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [cursor, setCursor] = useState<{ before: number; name: string } | undefined>();
   const [hasMore, setHasMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,7 @@ export default function PhotosScreen() {
       const params = new URLSearchParams({ limit: "72", stats: "1" });
       if (query.trim()) params.set("q", query.trim());
       if (kind) params.set("kind", kind);
+      if (favoritesOnly) params.set("fav", "1");
       if (!reset && cursor) {
         params.set("before", String(cursor.before));
         params.set("befname", cursor.name);
@@ -48,9 +50,9 @@ export default function PhotosScreen() {
     } finally {
       setBusy(false);
     }
-  }, [baseUrl, busy, cursor, kind, query, mobileToken]);
+  }, [baseUrl, busy, cursor, favoritesOnly, kind, query, mobileToken]);
 
-  useEffect(() => { setItems([]); setCursor(undefined); void load(true); }, [baseUrl, kind, mobileToken]);
+  useEffect(() => { setItems([]); setCursor(undefined); void load(true); }, [baseUrl, kind, favoritesOnly, mobileToken]);
   useEffect(() => {
     const timer = setTimeout(() => { setItems([]); setCursor(undefined); void load(true); }, 250);
     return () => clearTimeout(timer);
@@ -79,6 +81,9 @@ export default function PhotosScreen() {
             <Text style={{ color: kind === value ? theme.background : theme.text, fontSize: 12, fontWeight: "600" }}>{label}</Text>
           </Pressable>
         ))}
+        <Pressable onPress={() => setFavoritesOnly(value => !value)} style={[styles.filter, { backgroundColor: favoritesOnly ? theme.text : theme.surface, borderColor: theme.border }]}>
+          <Text style={{ color: favoritesOnly ? theme.background : theme.text, fontSize: 12, fontWeight: "600" }}>★ Favorites</Text>
+        </Pressable>
       </View>
       {!baseUrl ? <EmptyState title="Connect your library" detail="Add your OCD desktop address in Settings to browse your photos here." /> :
         error ? <EmptyState title="Could not load library" detail={error} /> :
