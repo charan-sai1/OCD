@@ -994,3 +994,19 @@ func TestIndexNeighboursRespectFilters(t *testing.T) {
 		t.Errorf("got prev=%s next=%s", prev, next)
 	}
 }
+
+
+func TestIndexDoesNotFollowSymlinkedMediaFiles(t *testing.T) {
+	root := t.TempDir()
+	lib := filepath.Join(root, "library")
+	outside := filepath.Join(t.TempDir(), "private.png")
+	newTestImage(t, filepath.Join(lib, "inside.png"), 12, 12, time.Now())
+	newTestImage(t, outside, 24, 24, time.Now())
+	if err := os.Symlink(outside, filepath.Join(lib, "outside.png")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	ix := New(filepath.Join(root, "data"))
+	if err := ix.Build([]Library{{ID: "L", Path: lib}}, nil); err != nil { t.Fatal(err) }
+	if ix.Len() != 1 { t.Fatalf("indexed %d items, want only the in-library file", ix.Len()) }
+	if _, ok := ix.Get("L:outside.png"); ok { t.Fatal("symlinked file was exposed through the library index") }
+}
