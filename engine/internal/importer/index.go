@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"ocd/internal/hashx"
@@ -47,11 +48,11 @@ func (i *Index) Has(h string) bool {
 // HasVerified treats the persistent index as a cache, not proof. It confirms
 // that the recorded destination still exists and still matches the indexed
 // identity before the importer skips a source file.
-func (i *Index) HasVerified(key, mode string) bool {
+func (i *Index) HasVerified(key, mode, root string) bool {
 	i.mu.RLock()
 	path, ok := i.hashes[key]
 	i.mu.RUnlock()
-	if !ok || path == "" {
+	if !ok || path == "" || root == "" || !realPathWithin(root, path) {
 		return false
 	}
 	info, err := os.Lstat(path)
@@ -191,4 +192,18 @@ func (i *Index) Build(roots []string, progress func(done int, msg string)) error
 		}
 	}
 	return nil
+}
+
+
+func realPathWithin(root, child string) bool {
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil { return false }
+	childReal, err := filepath.EvalSymlinks(child)
+	if err != nil { return false }
+	rel, err := filepath.Rel(rootReal, childReal)
+	if err != nil || rel == ".." || filepath.IsAbs(rel) ||
+		strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
 }
