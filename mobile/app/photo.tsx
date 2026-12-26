@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -21,7 +21,12 @@ export default function PhotoViewerScreen() {
   const [item, setItem] = useState<PhotoDetail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const videoSource = baseUrl && key && item?.kind === "video" ? { uri: originalUrl(baseUrl, { key }), headers: mobileToken ? { "X-OCD-Token": mobileToken } : {} } : null;
+  const videoSource = useMemo(() => {
+    if (!baseUrl || !key || item?.kind !== "video") return null;
+    const headers: Record<string, string> = {};
+    if (mobileToken) headers["X-OCD-Token"] = mobileToken;
+    return { uri: originalUrl(baseUrl, { key }), headers };
+  }, [baseUrl, key, item?.kind, mobileToken]);
   const player = useVideoPlayer(null, player => { player.loop = false; });
 
   useEffect(() => {
