@@ -36,7 +36,7 @@ export default function BackupsScreen() {
     setBusy(true); setMessage(""); setError("");
     try {
       const result = await apiPost<{ result: { imported: number; skipped: number; removed: number; human: string; errors: string[] } }>(
-        { baseUrl, token: mobileToken }, "/api/phone/import", { dryRun, clear: false }
+        { baseUrl, token: mobileToken }, "/api/phone/import", { dryRun, clear: true }
       );
       const r = result.result;
       setMessage(`${dryRun ? "Preview" : "Backup"} complete · ${r.imported} copied · ${r.skipped} already present · ${r.human} verified`);
