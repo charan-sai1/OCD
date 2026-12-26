@@ -163,5 +163,7 @@ func TestQuarantineRejectsSymlinkedDestinationDirectory(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(res.Moved) != 0 || len(res.Errors) == 0 { t.Fatalf("expected unsafe destination rejection, got %+v", res) }
 	if !exists(duplicate) { t.Fatal("source file was moved through a symlink escape") }
-	if len(mustReadDir(t, outside)) != 0 { t.Fatal("quarantine wrote outside the selected folder") }
+	entries, err := os.ReadDir(outside)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 0 { t.Fatal("quarantine wrote outside the selected folder") }
 }
