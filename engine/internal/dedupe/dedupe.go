@@ -341,6 +341,10 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 				continue
 			}
 			dest := quarantineDest(opts.QuarantineDir, f, claimed)
+			if err := validateContainedPath(opts.QuarantineDir, dest, true); err != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: unsafe quarantine destination: %v", f.Path, err))
+				continue
+			}
 			if opts.DryRun {
 				out.Moved = append(out.Moved, MovedFile{From: f.Path, To: dest, Size: f.Size, Group: g.Hash})
 				out.Freed += f.Size
@@ -349,6 +353,14 @@ func Quarantine(groups []Group, opts QuarantineOptions) (QuarantineResult, error
 			info, statErr := os.Stat(f.Path)
 			if statErr != nil {
 				out.Errors = append(out.Errors, fmt.Sprintf("%s: %v", f.Path, statErr))
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: create quarantine folder: %v", f.Path, err))
+				continue
+			}
+			if err := validateContainedPath(opts.QuarantineDir, dest, true); err != nil {
+				out.Errors = append(out.Errors, fmt.Sprintf("%s: unsafe quarantine destination after folder creation: %v", f.Path, err))
 				continue
 			}
 			now := time.Now().UTC()
