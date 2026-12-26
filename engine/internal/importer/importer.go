@@ -440,8 +440,8 @@ func uniquePath(p string) string {
 
 
 func pathsOverlap(a, b string) bool {
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
+	absA, errA := canonicalForOverlap(a)
+	absB, errB := canonicalForOverlap(b)
 	if errA != nil || errB != nil { return false }
 	within := func(parent, child string) bool {
 		rel, err := filepath.Rel(parent, child)
@@ -449,4 +449,23 @@ func pathsOverlap(a, b string) bool {
 		return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 	}
 	return within(absA, absB) || within(absB, absA)
+}
+
+func canonicalForOverlap(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil { return "", err }
+	current := abs
+	var missing []string
+	for {
+		resolved, resolveErr := filepath.EvalSymlinks(current)
+		if resolveErr == nil {
+			for i := len(missing)-1; i >= 0; i-- { resolved = filepath.Join(resolved, missing[i]) }
+			return filepath.Clean(resolved), nil
+		}
+		if !os.IsNotExist(resolveErr) { return "", resolveErr }
+		parent := filepath.Dir(current)
+		if parent == current { return "", resolveErr }
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
 }
