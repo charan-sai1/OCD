@@ -228,3 +228,16 @@ func TestLoadOrBuildPreservesAndRebuildsCorruptIndex(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(backups) != 1 { t.Fatalf("preserved corrupt index copies=%d, want 1", len(backups)) }
 }
+
+
+func TestIndexSaveReplacesExistingIndexAtomically(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "index.json")
+	idx := &Index{path: path, hashes: map[string]string{"first": filepath.Join(dir, "first.jpg")}}
+	if err := idx.Save(); err != nil { t.Fatal(err) }
+	idx.Add("second", filepath.Join(dir, "second.jpg"))
+	if err := idx.Save(); err != nil { t.Fatalf("second atomic save failed: %v", err) }
+	loaded, err := LoadIndex(path)
+	if err != nil { t.Fatal(err) }
+	if !loaded.Has("first") || !loaded.Has("second") { t.Fatalf("index entries missing after replacement: %+v", loaded.hashes) }
+}
