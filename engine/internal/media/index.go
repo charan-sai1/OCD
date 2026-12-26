@@ -855,3 +855,22 @@ func Resolve(root, rel string) (string, error) {
 	}
 	return full, nil
 }
+
+
+// ResolveExisting also checks the real filesystem path. The lexical Resolve
+// check alone cannot prevent a library folder from being replaced by a
+// symlink after it was indexed.
+func ResolveExisting(root, rel string) (string, error) {
+	full, err := Resolve(root, rel)
+	if err != nil { return "", err }
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil { return "", err }
+	fullReal, err := filepath.EvalSymlinks(full)
+	if err != nil { return "", err }
+	relative, err := filepath.Rel(rootReal, fullReal)
+	if err != nil || relative == ".." || filepath.IsAbs(relative) ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("resolved path outside the library")
+	}
+	return fullReal, nil
+}
