@@ -170,3 +170,15 @@ func TestContentIndexDoesNotTrustSymlinkDestination(t *testing.T) {
 	idx := &Index{hashes: map[string]string{key: link}}
 	if idx.HasVerified(key, "content") { t.Fatal("symlink was accepted as a verified destination copy") }
 }
+
+
+func TestLocalImportRejectsOverlappingSourceAndDestination(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "phone")
+	destinationInside := filepath.Join(source, "backup")
+	if err := os.MkdirAll(source, 0755); err != nil { t.Fatal(err) }
+	for _, dest := range []string{source, destinationInside, root} {
+		_, err := Import(&LocalSource{Root: source}, Options{DestRoot: dest})
+		if err == nil { t.Fatalf("expected overlapping source/destination rejection for %q", dest) }
+	}
+}
