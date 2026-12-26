@@ -94,15 +94,13 @@ export default function SelectMediaScreen() {
 
   const toggle = (asset: PhoneAsset) => {
     const active = !!selected[asset.id];
+    if (!active && queueAssets.length >= MAX_QUEUE && !queueAssets.some(item => item.id === asset.id)) {
+      setError("Backup in batches of up to " + MAX_QUEUE.toLocaleString() + " items. Complete this batch before selecting more.");
+      return;
+    }
     setSelected(current => ({ ...current, [asset.id]: !active }));
     if (active) setQueueAssets(current => current.filter(item => item.id !== asset.id));
-    else {
-      if (queueAssets.length >= MAX_QUEUE && !queueAssets.some(item => item.id === asset.id)) {
-        setError("Backup in batches of up to " + MAX_QUEUE.toLocaleString() + " items. Complete this batch before selecting more.");
-        return;
-      }
-      setQueueAssets(current => current.some(item => item.id === asset.id) ? current : [...current, asset]);
-    }
+    else setQueueAssets(current => current.some(item => item.id === asset.id) ? current : [...current, asset]);
   };
 
   const selectLoaded = () => {
