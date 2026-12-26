@@ -25,7 +25,7 @@ export default function SpaceScreen() {
     try {
       const [phone, gallery] = await Promise.all([
         apiGet<{ quarantine?: string }>({ baseUrl, token: mobileToken }, "/api/phone"),
-        apiGet<{ stats?: LibraryStats }>({ baseUrl }, "/api/photos?limit=1&stats=1")
+        apiGet<{ stats?: LibraryStats }>({ baseUrl, token: mobileToken }, "/api/photos?limit=1&stats=1")
       ]);
       setStats(gallery.stats ?? null);
       const target = dir || phone.quarantine || "";
