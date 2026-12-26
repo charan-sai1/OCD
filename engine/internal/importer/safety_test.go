@@ -157,3 +157,16 @@ func TestDestinationIndexesIgnoreSymlinksAndStagingFiles(t *testing.T) {
 	if err := names.BuildNameKeys([]string{root}, nil); err != nil { t.Fatal(err) }
 	if len(names.hashes) != 1 { t.Fatalf("name index contains %d entries, want only real file", len(names.hashes)) }
 }
+
+
+func TestContentIndexDoesNotTrustSymlinkDestination(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "outside.jpg")
+	if err := os.WriteFile(target, []byte("same bytes"), 0644); err != nil { t.Fatal(err) }
+	link := filepath.Join(dir, "indexed.jpg")
+	if err := os.Symlink(target, link); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	sum := sha256.Sum256([]byte("same bytes"))
+	key := hex.EncodeToString(sum[:])
+	idx := &Index{hashes: map[string]string{key: link}}
+	if idx.HasVerified(key, "content") { t.Fatal("symlink was accepted as a verified destination copy") }
+}
