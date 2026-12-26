@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,13 @@ func (s *Server) protectRemoteAPI(next http.Handler) http.Handler {
 			return
 		}
 		if isLoopbackRequest(r) {
+			// Browsers attach Origin to cross-site state-changing requests.
+			// Reject those before the loopback exemption so a random website
+			// cannot trigger local quarantine/import actions via CSRF.
+			if origin := r.Header.Get("Origin"); origin != "" && !sameOriginHost(origin, r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "cross-origin request blocked"})
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -112,4 +120,16 @@ func (s *Server) mobilePairingRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "rotated": true})
+}
+
+
+func sameOriginHost(origin, host string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, host)
 }
