@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { Directory, File, UploadType } from "expo-file-system";
 import { Screen, Panel, Label, EmptyState } from "../src/components/Screen";
+import { apiGet } from "../src/api/client";
 import { useConnection } from "../src/state/ConnectionProvider";
 import { useTheme } from "../src/theme";
 
@@ -28,6 +29,18 @@ export default function SelectMediaScreen() {
   const [error, setError] = useState("");
   const [uploaded, setUploaded] = useState(0);
   const [computerReady, setComputerReady] = useState(false);
+
+  useEffect(() => {
+    if (!baseUrl || !mobileToken) {
+      setComputerReady(false);
+      return;
+    }
+    let active = true;
+    apiGet<{ inbox: string }>({ baseUrl, token: mobileToken }, "/api/phone")
+      .then(state => { if (active) setComputerReady(!!state.inbox); })
+      .catch(() => { if (active) setComputerReady(false); });
+    return () => { active = false; };
+  }, [baseUrl, mobileToken]);
 
   const selectedAssets = useMemo(() => queueAssets.filter(asset => selected[asset.id]), [queueAssets, selected]);
 
