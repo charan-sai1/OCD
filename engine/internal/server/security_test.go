@@ -94,3 +94,31 @@ func TestRotatingTokenRevokesPreviousDeviceToken(t *testing.T) {
 	handler.ServeHTTP(newResponse, newRequest)
 	if newResponse.Code != http.StatusNoContent { t.Fatalf("new token status=%d", newResponse.Code) }
 }
+
+
+func TestLoopbackAPIRejectsCrossOriginBrowserRequests(t *testing.T) {
+	s := &Server{}
+	called := false
+	handler := s.protectRemoteAPI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	crossSite := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/dedupe/quarantine", nil)
+	crossSite.Host = "127.0.0.1:8090"
+	crossSite.RemoteAddr = "127.0.0.1:4567"
+	crossSite.Header.Set("Origin", "https://attacker.example")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, crossSite)
+	if response.Code != http.StatusForbidden { t.Fatalf("cross-origin status=%d body=%s", response.Code, response.Body.String()) }
+	if called { t.Fatal("cross-origin request reached API handler") }
+
+	sameSite := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8090/api/dedupe/quarantine", nil)
+	sameSite.Host = "127.0.0.1:8090"
+	sameSite.RemoteAddr = "127.0.0.1:4567"
+	sameSite.Header.Set("Origin", "http://127.0.0.1:8090")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, sameSite)
+	if response.Code != http.StatusNoContent { t.Fatalf("same-origin status=%d", response.Code) }
+	if !called { t.Fatal("same-origin request did not reach API handler") }
+}
