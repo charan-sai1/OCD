@@ -18,19 +18,19 @@ const DRIVE_INDEX_NAME = ".ocd-content-index.json";
 
 async function buildDriveIndex(directory: Directory): Promise<DriveIndex> {
   const entries: Record<string, string> = {};
-  const visit = async (folder: Directory): Promise<void> => {
+  const visit = async (folder: Directory, prefix: string): Promise<void> => {
     for (const item of folder.list()) {
       if (item instanceof Directory) {
-        await visit(item);
+        await visit(item, prefix ? prefix + "/" + item.name : item.name);
       } else if (item.name !== DRIVE_INDEX_NAME && item.name !== DRIVE_INDEX_NAME + ".tmp") {
         // Hash every existing file on first use. If a file cannot be read, fail
         // closed instead of silently building an incomplete duplicate index.
         const digest = await item.digest("SHA-256");
-        entries[digest] = item.uri;
+        entries[digest] = prefix ? prefix + "/" + item.name : item.name;
       }
     }
   };
-  await visit(directory);
+  await visit(directory, "");
   return { version: 1, entries };
 }
 
@@ -47,6 +47,14 @@ async function loadDriveIndex(directory: Directory): Promise<DriveIndex> {
     }
   }
   return buildDriveIndex(directory);
+}
+
+function resolveIndexedFile(directory: Directory, relativePath: string): File | null {
+  const parts = relativePath.split("/");
+  if (!relativePath || parts.some(part => !part || part === "." || part === ".." || part.includes("\\\\"))) return null;
+  let parent = directory;
+  for (const part of parts.slice(0, -1)) parent = new Directory(parent, part);
+  return new File(parent, parts[parts.length - 1]);
 }
 
 async function saveDriveIndex(directory: Directory, index: DriveIndex): Promise<void> {
@@ -227,8 +235,8 @@ export default function SelectMediaScreen() {
         // before skipping. This detects removed, replaced, or modified files.
         const indexedUri = index.entries[sourceHash];
         if (indexedUri) {
-          const indexedFile = new File(indexedUri);
-          if (indexedFile.exists && await indexedFile.digest("SHA-256") === sourceHash) {
+          const indexedFile = resolveIndexedFile(backupDir, indexedUri);
+          if (indexedFile?.exists && await indexedFile.digest("SHA-256") === sourceHash) {
             duplicates += 1;
             removeFromQueue(asset.id);
             setProgress("Already backed up · " + asset.filename);
@@ -246,7 +254,7 @@ export default function SelectMediaScreen() {
           if (destination.exists) {
             const existingHash = await destination.digest("SHA-256");
             if (existingHash === sourceHash) {
-              index.entries[sourceHash] = destination.uri;
+              index.entries[sourceHash] = destination.name;
               await saveDriveIndex(backupDir, index);
               duplicates += 1;
               removeFromQueue(asset.id);
@@ -261,7 +269,7 @@ export default function SelectMediaScreen() {
             destination.delete();
             throw new Error(name + " failed SHA-256 verification. The phone original was kept.");
           }
-          index.entries[sourceHash] = destination.uri;
+          index.entries[sourceHash] = destination.name;
           await saveDriveIndex(backupDir, index);
           complete += 1;
           setUploaded(complete);
