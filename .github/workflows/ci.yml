@@ -60,3 +60,5 @@ jobs:
         run: npx expo install --check
       - name: Typecheck
         run: npm run typecheck
+      - name: Bundle iOS and Android JavaScript
+        run: npx expo export --platform ios --platform android --output-dir /tmp/ocd-mobile-export
