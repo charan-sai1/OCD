@@ -140,3 +140,28 @@ func TestRestoreRejectsSymlinkEscapeUnderLibraryRoot(t *testing.T) {
 	if exists(filepath.Join(outside, "photo.jpg")) { t.Fatal("restore wrote through symlink outside the library") }
 	if !exists(staged) { t.Fatal("quarantine copy was lost") }
 }
+
+
+func TestQuarantineRejectsSymlinkedDestinationDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "library")
+	quarantine := filepath.Join(tmp, "quarantine")
+	outside := filepath.Join(tmp, "outside")
+	keeper := filepath.Join(root, "keeper.jpg")
+	duplicate := filepath.Join(root, "album", "duplicate.jpg")
+	write(t, keeper, "identical bytes")
+	write(t, duplicate, "identical bytes")
+	if err := os.MkdirAll(quarantine, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(outside, 0755); err != nil { t.Fatal(err) }
+	dest := quarantineDest(quarantine, File{Root: root, Path: duplicate}, map[string]bool{})
+	rootFolder := filepath.Dir(filepath.Dir(dest))
+	if err := os.Symlink(outside, rootFolder); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+
+	scan, err := FindDuplicates(Options{Dirs: []string{root}}, nil)
+	if err != nil { t.Fatal(err) }
+	res, err := Quarantine(scan.Groups, QuarantineOptions{QuarantineDir: quarantine})
+	if err != nil { t.Fatal(err) }
+	if len(res.Moved) != 0 || len(res.Errors) == 0 { t.Fatalf("expected unsafe destination rejection, got %+v", res) }
+	if !exists(duplicate) { t.Fatal("source file was moved through a symlink escape") }
+	if len(mustReadDir(t, outside)) != 0 { t.Fatal("quarantine wrote outside the selected folder") }
+}
