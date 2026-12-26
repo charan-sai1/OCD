@@ -13,6 +13,54 @@ type PhoneAsset = MediaLibrary.Asset;
 const QUEUE_KEY = "ocd.mobile.pendingAssets.v1";
 const MAX_QUEUE = 1000;
 
+type DriveIndex = { version: 1; entries: Record<string, string> };
+const DRIVE_INDEX_NAME = ".ocd-content-index.json";
+
+async function buildDriveIndex(directory: Directory): Promise<DriveIndex> {
+  const entries: Record<string, string> = {};
+  const visit = async (folder: Directory): Promise<void> => {
+    for (const item of folder.list()) {
+      if (item instanceof Directory) {
+        await visit(item);
+      } else if (item.name !== DRIVE_INDEX_NAME && item.name !== DRIVE_INDEX_NAME + ".tmp") {
+        // Hash every existing file on first use. If a file cannot be read, fail
+        // closed instead of silently building an incomplete duplicate index.
+        const digest = await item.digest("SHA-256");
+        entries[digest] = item.uri;
+      }
+    }
+  };
+  await visit(directory);
+  return { version: 1, entries };
+}
+
+async function loadDriveIndex(directory: Directory): Promise<DriveIndex> {
+  const indexFile = new File(directory, DRIVE_INDEX_NAME);
+  if (indexFile.exists) {
+    try {
+      const parsed = JSON.parse(await indexFile.text()) as DriveIndex;
+      if (parsed.version === 1 && parsed.entries && typeof parsed.entries === "object" && !Array.isArray(parsed.entries)) {
+        return parsed;
+      }
+    } catch {
+      // Rebuild from actual drive contents below. The index is only a cache.
+    }
+  }
+  return buildDriveIndex(directory);
+}
+
+async function saveDriveIndex(directory: Directory, index: DriveIndex): Promise<void> {
+  const target = new File(directory, DRIVE_INDEX_NAME);
+  const temporary = new File(directory, DRIVE_INDEX_NAME + ".tmp");
+  if (temporary.exists) temporary.delete();
+  temporary.create();
+  await temporary.write(JSON.stringify(index));
+  // Replace only the cache. If interrupted between delete and move, the next
+  // run rebuilds it from verified files; media files are never affected.
+  if (target.exists) target.delete();
+  await temporary.move(target);
+}
+
 export default function SelectMediaScreen() {
   const router = useRouter();
   const theme = useTheme();
@@ -164,6 +212,9 @@ export default function SelectMediaScreen() {
       const root = new Directory(directDriveUri);
       const backupDir = new Directory(root, "OCD Manager");
       backupDir.create({ idempotent: true, intermediates: true });
+
+      setProgress("Checking existing backup files for duplicates…");
+      const index = await loadDriveIndex(backupDir);
       for (const asset of selectedAssets) {
         setProgress("Verifying " + asset.filename);
         const info = await MediaLibrary.getAssetInfoAsync(asset);
@@ -171,6 +222,21 @@ export default function SelectMediaScreen() {
         if (!localUri) throw new Error("The original file for " + asset.filename + " is not available on this device.");
         const source = new File(localUri);
         const sourceHash = await source.digest("SHA-256");
+
+        // The index is a hint, never proof: re-hash the referenced destination
+        // before skipping. This detects removed, replaced, or modified files.
+        const indexedUri = index.entries[sourceHash];
+        if (indexedUri) {
+          const indexedFile = new File(indexedUri);
+          if (indexedFile.exists && await indexedFile.digest("SHA-256") === sourceHash) {
+            duplicates += 1;
+            removeFromQueue(asset.id);
+            setProgress("Already backed up · " + asset.filename);
+            continue;
+          }
+          delete index.entries[sourceHash];
+        }
+
         const ext = asset.filename.includes(".") ? "." + asset.filename.split(".").pop() : "";
         const stem = ext ? asset.filename.slice(0, -ext.length) : asset.filename;
         let finished = false;
@@ -180,6 +246,8 @@ export default function SelectMediaScreen() {
           if (destination.exists) {
             const existingHash = await destination.digest("SHA-256");
             if (existingHash === sourceHash) {
+              index.entries[sourceHash] = destination.uri;
+              await saveDriveIndex(backupDir, index);
               duplicates += 1;
               removeFromQueue(asset.id);
               finished = true;
@@ -193,6 +261,8 @@ export default function SelectMediaScreen() {
             destination.delete();
             throw new Error(name + " failed SHA-256 verification. The phone original was kept.");
           }
+          index.entries[sourceHash] = destination.uri;
+          await saveDriveIndex(backupDir, index);
           complete += 1;
           setUploaded(complete);
           removeFromQueue(asset.id);
@@ -200,7 +270,7 @@ export default function SelectMediaScreen() {
           break;
         }
         if (!finished) throw new Error("Could not find a free file name for " + asset.filename);
-        setProgress("Copied " + (complete + duplicates) + " of " + selectedAssets.length + " · " + asset.filename);
+        setProgress("Verified " + (complete + duplicates) + " of " + selectedAssets.length + " · " + asset.filename);
       }
       setProgress("Verified " + complete + " copied file(s); " + duplicates + " identical file(s) were already present.");
     } catch (e) {
