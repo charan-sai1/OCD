@@ -137,3 +137,23 @@ func TestPublishStagedDoesNotOverwriteExistingDestination(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if string(newContent) != "new content" { t.Fatal("published file content is incorrect") }
 }
+
+
+func TestDestinationIndexesIgnoreSymlinksAndStagingFiles(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "external.jpg")
+	if err := os.WriteFile(outside, []byte("external media"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "real.jpg"), []byte("real media"), 0644); err != nil { t.Fatal(err) }
+	stage := filepath.Join(root, ".ocd-mobile-incoming")
+	if err := os.MkdirAll(stage, 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(stage, "partial.jpg"), []byte("partial upload"), 0644); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(root, "linked.jpg")); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+
+	content := &Index{hashes: map[string]string{}}
+	if err := content.Build([]string{root}, nil); err != nil { t.Fatal(err) }
+	if len(content.hashes) != 1 { t.Fatalf("content index contains %d entries, want only real file", len(content.hashes)) }
+
+	names := &Index{hashes: map[string]string{}}
+	if err := names.BuildNameKeys([]string{root}, nil); err != nil { t.Fatal(err) }
+	if len(names.hashes) != 1 { t.Fatalf("name index contains %d entries, want only real file", len(names.hashes)) }
+}
