@@ -123,6 +123,9 @@ func (i *Index) BuildNameKeys(roots []string, progress func(done int, msg string
 				}
 				return nil
 			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
 			info, err := d.Info()
 			if err != nil {
 				return err
@@ -164,9 +167,12 @@ func (i *Index) Build(roots []string, progress func(done int, msg string)) error
 				return err
 			}
 			if d.IsDir() {
-				if d.Name() == ".ocd-incoming" {
+				if d.Name() == ".ocd-incoming" || d.Name() == ".ocd-mobile-incoming" {
 					return filepath.SkipDir
 				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
 				return nil
 			}
 			h, err := hashx.File(p)
